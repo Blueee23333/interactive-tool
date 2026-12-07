@@ -144,6 +144,7 @@
 		ws.onclose = () => { setStatus(false, "Reconnecting…"); pending = false; updateSubmit(); setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 8000); };
 		ws.onerror = () => ws.close();
 		ws.onmessage = (e) => {
+			if (e.data === "pong") return;
 			const msg = JSON.parse(e.data);
 			if (msg.type === "state") { state = msg; render(); }
 			else if (msg.type === "submitted") { pending = false; $("text").value = ""; $("count").textContent = "0"; showMsg("Idea sent! Add another? 🎉", true); updateSubmit(); }

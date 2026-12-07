@@ -44,9 +44,9 @@
 	.side { width: 260px; flex-shrink: 0; background: #fff; border-radius: 18px; padding: 18px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; align-self: flex-start; }
 	.side h3 { margin: 0; font-size: 16px; }
 	.side img { width: 220px; height: 220px; border-radius: 10px; }
-	.side .url { font-weight: 800; font-size: 15px; color: var(--bg1); word-break: break-all; }
+	.side .url { font-weight: 800; font-size: 14px; color: var(--bg1); overflow-wrap: anywhere; }
 	.side small { color: var(--muted); }
-	.wall { flex: 1; overflow-y: auto; columns: 300px; column-gap: 16px; padding-right: 4px; }
+	.wall { flex: 1; overflow-y: auto; columns: 300px; column-gap: 16px; padding: 18px 4px 0 0; }
 	.wall::-webkit-scrollbar { width: 8px; } .wall::-webkit-scrollbar-thumb { background: rgba(255,255,255,.3); border-radius: 4px; }
 	.idea { break-inside: avoid; background: #fff; border-radius: 16px; padding: 16px 16px 12px; margin-bottom: 16px; border-top: 8px solid #ccc; position: relative; box-shadow: 0 6px 18px rgba(0,0,0,.18); animation: pop .35s cubic-bezier(.2,1.4,.4,1); }
 	@keyframes pop { from { transform: scale(.85); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -54,9 +54,9 @@
 	.idea .text { font-size: clamp(16px, 1.4vw, 22px); font-weight: 700; line-height: 1.3; word-wrap: break-word; }
 	.idea .meta { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: 13px; color: var(--muted); gap: 8px; }
 	.idea .likes { font-weight: 800; color: var(--danger); white-space: nowrap; }
-	.idea .acts { display: none; position: absolute; top: 6px; right: 6px; gap: 4px; }
+	.idea .acts { display: none; position: absolute; top: -16px; right: 10px; gap: 4px; }
 	.idea:hover .acts { display: flex; }
-	.idea .acts button { border: 0; background: #f0f0f6; border-radius: 8px; padding: 4px 8px; font-size: 14px; }
+	.idea .acts button { border: 0; background: #fff; border-radius: 8px; padding: 5px 9px; font-size: 15px; box-shadow: 0 3px 10px rgba(0,0,0,.25); }
 	.idea .acts button:hover { background: #e0e0ee; }
 	.empty { color: #fff; text-align: center; font-size: 24px; padding: 60px 20px; opacity: .85; column-span: all; }
 	#spot { display: none; position: fixed; inset: 0; background: rgba(20,10,50,.82); z-index: 10; align-items: center; justify-content: center; padding: 40px; }
@@ -66,7 +66,8 @@
 	#spot .m { color: var(--muted); font-size: 20px; }
 	#spot button { margin-top: 24px; border: 0; background: var(--bg1); color: #fff; padding: 12px 24px; border-radius: 12px; font-weight: 800; }
 	body.noqr .side { display: none; }
-	@media (max-width: 800px) { .side { display: none; } body { overflow: auto; } }
+	@media (max-width: 1000px) { .side { width: 200px; padding: 14px; } .side img { width: 170px; height: 170px; } }
+	@media (max-width: 600px) { .side { display: none; } #qrBtn { display: none; } body { overflow: auto; } }
 </style>
 </head>
 <body>
@@ -127,7 +128,11 @@
 	let ws, state = null, sort = "new", backoff = 500, seen = new Set(), first = true;
 
 	const joinUrl = location.origin + "/";
-	$("joinUrl").textContent = joinUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
+	const shortUrl = joinUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
+	shortUrl.split(".").forEach((part, idx, arr) => {
+		$("joinUrl").appendChild(document.createTextNode(part + (idx < arr.length - 1 ? "." : "")));
+		if (idx < arr.length - 1) $("joinUrl").appendChild(document.createElement("wbr"));
+	});
 	$("qr").src = "https://api.qrserver.com/v1/create-qr-code/?size=440x440&margin=0&data=" + encodeURIComponent(joinUrl);
 
 	async function checkAuth() {
@@ -155,7 +160,7 @@
 			setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 8000);
 		};
 		ws.onerror = () => ws.close();
-		ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.type === "state") { state = m; render(); } };
+		ws.onmessage = (e) => { if (e.data === "pong") return; const m = JSON.parse(e.data); if (m.type === "state") { state = m; render(); } };
 	}
 	setInterval(() => { if (ws && ws.readyState === 1) ws.send("ping"); }, 25000);
 	const send = (o) => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
