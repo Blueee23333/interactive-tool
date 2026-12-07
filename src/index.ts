@@ -508,20 +508,15 @@ export class Room extends DurableObject {
 		let shared: unknown = null;
 		if (active && results) {
 			if (active.type === "open") {
-				const items = (results.items as Array<Record<string, unknown>>).map((i) => ({
-					id: i.id,
-					text: i.text,
-					votes: i.votes,
-					at: i.at,
-					mine: i._cid === cid,
-					voted: !!(i._voters as Set<string> | undefined)?.has(cid),
-				}));
-				mine = { count: items.filter((i) => i.mine).length };
-				shared = flags.showResults ? { ...stripPrivate(results), items } : { kind: "open", count: results.count, items: items.filter((i) => i.mine) };
+				const mineItems = (results.items as Array<Record<string, unknown>>)
+					.filter((i) => i._cid === cid)
+					.map((i) => ({ id: i.id, text: i.text, at: i.at, mine: true }));
+				mine = { count: mineItems.length };
+				shared = { kind: "open", count: mineItems.length, items: mineItems };
 			} else {
 				const byClient = results._byClient as Map<string, unknown>;
 				mine = byClient.get(cid) ?? null;
-				shared = flags.showResults ? stripPrivate(results) : { kind: results.kind, count: results.count, respondents: results.respondents, hiddenResults: true };
+				shared = { kind: results.kind, count: results.count, respondents: results.respondents, hiddenResults: true };
 			}
 		}
 		// Only tell THIS participant whether they submitted the private Q&A form; NEVER return other people's Q&A entries.

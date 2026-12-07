@@ -37,6 +37,8 @@ window.SparkUI = (() => {
 		key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
 		presentation: '<path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/>',
 		settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+		volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+		volumeOff: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
 	};
 
 	const TYPE_META = {
@@ -137,5 +139,41 @@ window.SparkUI = (() => {
 		container.appendChild(wrap);
 	}
 
-	return { PALETTE, TYPE_META, icon, accent, emptyState, renderPoll, renderWordCloud, renderScale };
+	// Pleasant synthesized marimba-style chime using Web Audio API (no external audio files)
+	let audioCtx = null;
+	let noteIdx = 0;
+	const NOTES = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+	function unlockAudio() {
+		try {
+			const Ctx = window.AudioContext || window.webkitAudioContext;
+			if (!Ctx) return;
+			if (!audioCtx) audioCtx = new Ctx();
+			if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+		} catch { /* ignore */ }
+	}
+	function playChime() {
+		try {
+			unlockAudio();
+			if (!audioCtx || audioCtx.state !== "running") return;
+			const now = audioCtx.currentTime;
+			const f1 = NOTES[noteIdx % NOTES.length];
+			const f2 = NOTES[(noteIdx + 2) % NOTES.length];
+			noteIdx++;
+			[f1, f2].forEach((freq, i) => {
+				const osc = audioCtx.createOscillator();
+				const gain = audioCtx.createGain();
+				osc.type = "triangle";
+				osc.frequency.setValueAtTime(freq, now + i * 0.065);
+				gain.gain.setValueAtTime(0.0001, now + i * 0.065);
+				gain.gain.exponentialRampToValueAtTime(0.14, now + i * 0.065 + 0.015);
+				gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.065 + 0.32);
+				osc.connect(gain);
+				gain.connect(audioCtx.destination);
+				osc.start(now + i * 0.065);
+				osc.stop(now + i * 0.065 + 0.34);
+			});
+		} catch { /* ignore */ }
+	}
+
+	return { PALETTE, TYPE_META, icon, accent, emptyState, renderPoll, renderWordCloud, renderScale, unlockAudio, playChime };
 })();

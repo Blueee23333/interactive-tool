@@ -84,9 +84,21 @@
 	.spot-box .spot-t { font-family: var(--font-display); font-size: clamp(28px, 4.4vw, 56px); font-weight: 800; line-height: 1.18; margin: 18px 0 24px; }
 
 	/* Project Mode hides sidebar & private Q&A completely for clean big-screen display */
+	body.project-mode { position: relative; overflow-x: hidden; }
+	body.project-mode::before, body.project-mode::after {
+		content: ""; position: fixed; border-radius: 50%; pointer-events: none; z-index: 0; filter: blur(64px); opacity: 0.24;
+		animation: floatAura 11s ease-in-out infinite;
+	}
+	body.project-mode::before { width: 420px; height: 420px; top: -110px; right: -80px; background: radial-gradient(circle, var(--yellow), var(--tangerine)); }
+	body.project-mode::after { width: 380px; height: 380px; bottom: -120px; left: -90px; background: radial-gradient(circle, var(--rose), var(--orange)); animation-delay: -5.5s; }
+	body.project-mode .stage-col { position: relative; z-index: 1; }
 	body.project-mode .sidebar { display: none; }
 	body.project-mode .hide-on-project { display: none !important; }
-	body.project-mode .stage-body { max-width: 1440px; }
+	body.project-mode .stage-body { max-width: 1440px; padding: 32px 44px 56px; }
+	body.project-mode .idea-grid { grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 22px; }
+	body.project-mode .idea-card { padding: 22px 24px 18px; border-top-width: 8px; animation: projectArrive 0.65s cubic-bezier(0.2, 1.35, 0.36, 1); }
+	body.project-mode .idea-card.no-anim { animation: none; }
+	body.project-mode .idea-text { font-size: 21px; line-height: 1.4; }
 	.project-qr { display: none; align-items: center; gap: 14px; background: var(--surface); border: 2px solid var(--border); border-radius: 16px; padding: 10px 14px; box-shadow: 0 3px 0 var(--border); }
 	body.project-mode .project-qr { display: flex; }
 	.project-qr img { width: 72px; height: 72px; border-radius: 8px; }
@@ -140,8 +152,8 @@
 			<span class="pill pill-off" id="connPill"><span class="dot"></span><span id="connText">Connecting</span></span>
 			<span class="pill pill-key" id="topKey"></span>
 			<span class="sp"></span>
+			<button type="button" class="btn btn-sm" id="soundBtn"></button>
 			<button type="button" class="btn btn-sm" id="lockBtn"></button>
-			<button type="button" class="btn btn-sm" id="resultsBtn"></button>
 			<button type="button" class="btn btn-sm btn-soft" id="qaToggleBtn"></button>
 			<button type="button" class="btn btn-sm btn-amber" id="projectBtn"></button>
 			<button type="button" class="btn btn-sm hide-on-project" id="exportBtn"></button>
@@ -301,6 +313,9 @@
 	$("projQrImg").src = qrSrc;
 
 	let ws, state = null, view = "stage", backoff = 500, seenIds = new Set(), editingId = null, modalType = "open";
+	let soundOn = localStorage.getItem("sb_sound") !== "0";
+	let prevQid = null, prevCount = null;
+	document.addEventListener("pointerdown", () => UI.unlockAudio(), { once: true });
 
 	function send(payload) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(payload)); }
 	function setConn(on, text) {
@@ -350,8 +365,13 @@
 			setTimeout(() => { $("copyLinkBtn").innerHTML = UI.icon("copy", "ic-sm") + " Copy participant link"; }, 1800);
 		} catch { /* ignore */ }
 	};
+	$("soundBtn").onclick = () => {
+		soundOn = !soundOn;
+		localStorage.setItem("sb_sound", soundOn ? "1" : "0");
+		if (soundOn) { UI.unlockAudio(); UI.playChime(); }
+		updateToolbar();
+	};
 	$("lockBtn").onclick = () => state && send({ type: "settings", locked: !state.locked });
-	$("resultsBtn").onclick = () => state && send({ type: "settings", showResults: !state.showResults });
 	$("qaToggleBtn").onclick = () => state && send({ type: "settings", qaOpen: !state.qaOpen });
 	$("projectBtn").onclick = () => {
 		const entering = !document.body.classList.contains("project-mode");
@@ -457,9 +477,10 @@
 
 	function updateToolbar() {
 		if (!state) return;
+		$("soundBtn").innerHTML = UI.icon(soundOn ? "volume" : "volumeOff", "ic-sm") + (soundOn ? " Sound on" : " Sound off");
+		$("soundBtn").className = "btn btn-sm " + (soundOn ? "btn-soft" : "");
 		$("lockBtn").innerHTML = UI.icon(state.locked ? "lock" : "unlock", "ic-sm") + (state.locked ? " Paused" : " Open");
 		$("lockBtn").className = "btn btn-sm " + (state.locked ? "btn-amber" : "");
-		$("resultsBtn").innerHTML = UI.icon(state.showResults ? "eye" : "eyeOff", "ic-sm") + (state.showResults ? " Results visible" : " Results hidden");
 		$("qaToggleBtn").innerHTML = UI.icon("shield", "ic-sm") + (state.qaOpen ? " Q&amp;A form open" : " Open post-session Q&amp;A");
 		$("qaToggleBtn").className = "btn btn-sm " + (state.qaOpen ? "btn-primary" : "btn-soft");
 		const proj = document.body.classList.contains("project-mode");
@@ -511,8 +532,19 @@
 	function renderStage() {
 		const active = (state.questions || []).find((q) => q.id === state.activeId);
 		const res = state.results;
+		const curCount = Number(res?.count || 0);
+		if (prevQid === state.activeId && prevCount !== null && curCount > prevCount) {
+			if (soundOn) UI.playChime();
+			const rc = $("respCount");
+			rc.classList.remove("count-bump");
+			void rc.offsetWidth;
+			rc.classList.add("count-bump");
+		}
+		prevQid = state.activeId;
+		prevCount = curCount;
+
 		$("onlineCount").textContent = String(state.participants || 0);
-		$("respCount").textContent = String(res?.count || 0);
+		$("respCount").textContent = String(curCount);
 		const box = $("stageResults");
 		box.innerHTML = "";
 
@@ -527,7 +559,7 @@
 		$("stagePrompt").textContent = active.prompt;
 
 		if (active.type === "open") {
-			const items = (res?.items || []).slice().sort((a, b) => b.votes - a.votes || b.id - a.id);
+			const items = (res?.items || []).slice().sort((a, b) => b.id - a.id);
 			if (!items.length) {
 				box.appendChild(UI.emptyState("message", "Waiting for ideas", `Participants can join with room key ${code} — ideas will appear here live.`));
 			} else {
@@ -542,12 +574,12 @@
 					txt.className = "idea-text";
 					txt.textContent = item.text;
 					const foot = document.createElement("div");
-					foot.className = "idea-foot";
-					const likes = document.createElement("span");
-					likes.className = "pill pill-rose";
-					likes.innerHTML = UI.icon("heartFill", "ic-sm") + ` ${item.votes}`;
+					foot.className = "idea-foot hide-on-project";
+					const tag = document.createElement("span");
+					tag.style.cssText = "font-size:12px;color:var(--muted)";
+					tag.textContent = item.hidden ? "Hidden" : "Anonymous";
 					const acts = document.createElement("div");
-					acts.className = "card-actions hide-on-project";
+					acts.className = "card-actions";
 					const mk = (ic, title, fn) => {
 						const b = document.createElement("button");
 						b.type = "button"; b.className = "btn btn-icon btn-sm btn-ghost"; b.title = title; b.innerHTML = UI.icon(ic, "ic-sm"); b.onclick = fn; acts.appendChild(b);
@@ -555,7 +587,7 @@
 					if (!item.hidden) mk("star", "Spotlight", () => send({ type: "spotlight", id: item.id }));
 					mk(item.hidden ? "eye" : "eyeOff", item.hidden ? "Show" : "Hide", () => send({ type: "hideResponse", id: item.id, hidden: !item.hidden }));
 					mk("trash", "Delete", () => { if (confirm("Delete this response?")) send({ type: "deleteResponse", id: item.id }); });
-					foot.append(likes, acts);
+					foot.append(tag, acts);
 					card.append(txt, foot);
 					grid.appendChild(card);
 				});

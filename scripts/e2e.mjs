@@ -69,15 +69,15 @@ const bob = await open(`${WSBASE}/ws/${testKey}?role=participant&cid=bob`);
 await waitFor(pres, (m) => m.type === "state" && m.participants >= 2);
 ok(true, "presenter sees 2 anonymous participants online");
 
-// 5. Free text response + like + spotlight
+// 5. Free text response + privacy from other participants + spotlight
 alice.send(JSON.stringify({ type: "respond", qid: qOpenId, value: "Automate weekly status summary decks" }));
 await waitFor(alice, (m) => m.type === "ok" && m.action === "respond");
 const openState = await waitFor(pres, (m) => m.type === "state" && m.results?.items?.length === 1);
-ok(openState.results.items[0].text === "Automate weekly status summary decks", "free-text idea arrives live");
+ok(openState.results.items[0].text === "Automate weekly status summary decks", "free-text idea arrives live on presenter screen");
+await sleep(200);
+const bobOpen = bob.msgs.filter((m) => m.type === "state").at(-1);
+ok(bobOpen && (bobOpen.results?.items?.length || 0) === 0, "other participants CANNOT see Alice's reply");
 const rid = openState.results.items[0].id;
-bob.send(JSON.stringify({ type: "vote", rid }));
-await waitFor(pres, (m) => m.type === "state" && m.results?.items?.[0]?.votes === 1);
-ok(true, "upvoting works live");
 pres.send(JSON.stringify({ type: "spotlight", id: rid }));
 await waitFor(bob, (m) => m.type === "state" && m.spotlight === rid);
 ok(true, "spotlight syncs to participants");

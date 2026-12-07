@@ -498,9 +498,24 @@ textarea { resize: vertical; min-height: 92px; }
 }
 
 @keyframes cardPop {
-	from { opacity: 0; transform: scale(0.95) translateY(6px); }
+	from { opacity: 0; transform: scale(0.92) translateY(10px); }
 	to { opacity: 1; transform: scale(1) translateY(0); }
 }
+@keyframes projectArrive {
+	0% { opacity: 0; transform: scale(0.76) translateY(24px) rotate(-1.5deg); box-shadow: 0 0 0 0 rgba(208, 74, 2, 0.45); }
+	55% { opacity: 1; transform: scale(1.04) translateY(-4px) rotate(0.6deg); box-shadow: 0 0 0 14px rgba(235, 140, 0, 0.14); }
+	100% { opacity: 1; transform: scale(1) translateY(0) rotate(0deg); box-shadow: 0 4px 0 var(--border), 0 14px 30px rgba(45, 45, 45, 0.08); }
+}
+@keyframes countBump {
+	0% { transform: scale(1); }
+	40% { transform: scale(1.28); color: var(--crimson); }
+	100% { transform: scale(1); }
+}
+@keyframes floatAura {
+	0%, 100% { transform: translate(0, 0) scale(1); }
+	50% { transform: translate(18px, -14px) scale(1.06); }
+}
+.count-bump { animation: countBump 0.45s cubic-bezier(0.22, 1.4, 0.36, 1); }
 
 @media (prefers-reduced-motion: reduce) {
 	*, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

@@ -100,12 +100,7 @@
 
 	<div id="resultsSection" style="display:none">
 		<div class="sec-head">
-			<h2 id="resTitle">Live responses</h2>
-			<div class="seg" id="sortSeg" style="display:none">
-				<button type="button" data-sort="new" class="sel">Newest</button>
-				<button type="button" data-sort="top">Most liked</button>
-				<button type="button" data-sort="mine">Mine</button>
-			</div>
+			<h2 id="resTitle">Your submitted ideas</h2>
 		</div>
 		<div id="resultsArea"></div>
 	</div>
@@ -131,7 +126,7 @@
 		localStorage.setItem("sb_cid", cid);
 	}
 
-	let ws, state = null, sort = "new", backoff = 500, renderedQid = null, seenIds = new Set();
+	let ws, state = null, backoff = 500, renderedQid = null, seenIds = new Set();
 
 	function setConn(on, text) {
 		$("connPill").className = "pill " + (on ? "pill-live" : "pill-off");
@@ -185,12 +180,6 @@
 		};
 	}
 	setInterval(() => { if (ws && ws.readyState === 1) ws.send("ping"); }, 25000);
-
-	document.querySelectorAll("#sortSeg button").forEach((b) => b.addEventListener("click", () => {
-		sort = b.dataset.sort;
-		document.querySelectorAll("#sortSeg button").forEach((x) => x.classList.toggle("sel", x === b));
-		renderResults();
-	}));
 
 	$("qaForm").addEventListener("submit", (e) => {
 		e.preventDefault();
@@ -314,55 +303,28 @@
 		area.innerHTML = "";
 		const q = state.question;
 		const res = state.results;
-		if (!q || !res) { sec.style.display = "none"; return; }
+		if (!q || !res || q.type !== "open") { sec.style.display = "none"; return; }
+		const items = (res.items || []).slice().sort((a, b) => b.id - a.id);
+		if (!items.length) { sec.style.display = "none"; return; }
 		sec.style.display = "block";
-		$("sortSeg").style.display = q.type === "open" && state.showResults ? "inline-flex" : "none";
-		$("resTitle").textContent = q.type === "open" ? `Shared ideas (${res.count || 0})` : `Live results (${res.count || 0})`;
-
-		if (res.hiddenResults) {
-			area.appendChild(UI.emptyState("eyeOff", "Results hidden for now", "The presenter will reveal results on screen shortly."));
-			return;
-		}
-		if (q.type === "open") {
-			let items = (res.items || []).slice();
-			if (sort === "mine") items = items.filter((i) => i.mine);
-			if (sort === "top") items.sort((a, b) => b.votes - a.votes || b.id - a.id);
-			else items.sort((a, b) => b.id - a.id);
-			if (!items.length) {
-				area.appendChild(UI.emptyState("message", sort === "mine" ? "No ideas from you yet" : "Be the first to share", "Ideas submitted here appear live for everyone."));
-				return;
-			}
-			const grid = document.createElement("div");
-			grid.className = "idea-grid";
-			items.forEach((item) => {
-				const card = document.createElement("div");
-				card.className = "idea-card" + (seenIds.has(item.id) ? " no-anim" : "");
-				seenIds.add(item.id);
-				card.style.setProperty("--card-accent", UI.accent(item.id));
-				const txt = document.createElement("div");
-				txt.className = "idea-text";
-				txt.textContent = item.text;
-				const foot = document.createElement("div");
-				foot.className = "idea-foot";
-				const tag = document.createElement("span");
-				tag.innerHTML = item.mine ? `<span class="pill">Your idea</span>` : `<span style="font-size:12px;color:var(--muted)">Anonymous</span>`;
-				const like = document.createElement("button");
-				like.type = "button";
-				like.className = "like-btn" + (item.voted ? " voted" : "");
-				like.innerHTML = UI.icon(item.voted ? "heartFill" : "heart", "ic-sm") + `<span>${item.votes}</span>`;
-				like.onclick = () => send({ type: "vote", rid: item.id });
-				foot.append(tag, like);
-				card.append(txt, foot);
-				grid.appendChild(card);
-			});
-			area.appendChild(grid);
-		} else if (q.type === "poll") {
-			UI.renderPoll(area, res);
-		} else if (q.type === "wordcloud") {
-			UI.renderWordCloud(area, res);
-		} else if (q.type === "scale") {
-			UI.renderScale(area, res, q.settings);
-		}
+		$("resTitle").textContent = `Your submitted ideas (${items.length})`;
+		const grid = document.createElement("div");
+		grid.className = "idea-grid";
+		items.forEach((item) => {
+			const card = document.createElement("div");
+			card.className = "idea-card" + (seenIds.has(item.id) ? " no-anim" : "");
+			seenIds.add(item.id);
+			card.style.setProperty("--card-accent", UI.accent(item.id));
+			const txt = document.createElement("div");
+			txt.className = "idea-text";
+			txt.textContent = item.text;
+			const foot = document.createElement("div");
+			foot.className = "idea-foot";
+			foot.innerHTML = `<span class="pill">${UI.icon("check", "ic-sm")} Sent to presenter screen</span>`;
+			card.append(txt, foot);
+			grid.appendChild(card);
+		});
+		area.appendChild(grid);
 	}
 
 	function render() {
