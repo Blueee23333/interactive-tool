@@ -11,8 +11,8 @@
 
 	/* Sidebar */
 	.sidebar {
-		width: 310px; flex-shrink: 0; background: var(--surface); border-right: 2px solid var(--border);
-		display: flex; flex-direction: column; padding: 16px; gap: 16px;
+		width: 276px; flex-shrink: 0; background: var(--surface); border-right: 2px solid var(--border);
+		display: flex; flex-direction: column; padding: 14px; gap: 14px;
 	}
 	.side-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 	.side-sec-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 800; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 8px; }
@@ -31,7 +31,9 @@
 		width: 100%; justify-content: space-between; padding: 12px 14px; border-radius: 14px;
 		background: var(--rose-soft); border-color: #F4BCC6; color: #9F1C34; box-shadow: 0 2px 0 #F0A6B4;
 	}
-	.qa-nav-btn.active { background: var(--rose); border-color: var(--rose); color: #fff; box-shadow: 0 3px 0 #A82840; }
+	.qa-nav-btn:hover:not(.active) { background: #FCE0E5; border-color: var(--rose); color: #9F1C34; }
+	.qa-nav-btn.active, .qa-nav-btn.active:hover { background: var(--rose); border-color: var(--rose); color: #fff; box-shadow: 0 3px 0 #A82840; }
+	.qa-nav-btn.active .pill-rose { background: rgba(255, 255, 255, 0.22); color: #fff; border-color: rgba(255, 255, 255, 0.35); }
 
 	.qr-panel { border: 2px solid var(--border); border-radius: 16px; padding: 14px; text-align: center; background: var(--surface-alt); }
 	.qr-panel img { width: 148px; height: 148px; border-radius: 10px; background: #fff; padding: 6px; border: 1.5px solid var(--border); }
@@ -95,7 +97,7 @@
 	.type-card.sel { border-color: var(--orange); background: var(--peach-soft); color: var(--orange-dark); }
 	.opt-edit-row { display: flex; gap: 8px; margin-bottom: 8px; }
 
-	@media (max-width: 900px) {
+	@media (max-width: 700px) {
 		.layout { flex-direction: column; }
 		.sidebar { width: 100%; border-right: 0; border-bottom: 2px solid var(--border); }
 	}

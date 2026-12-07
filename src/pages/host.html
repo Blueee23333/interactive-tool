@@ -30,7 +30,7 @@
 	.room-card { display: flex; flex-direction: column; gap: 14px; border-top: 6px solid var(--orange); }
 	.room-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 	.room-title { font-size: 18px; font-weight: 800; line-height: 1.25; }
-	.room-link { font-size: 13px; color: var(--muted); word-break: break-all; }
+	.room-link { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 	.room-acts { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 10px; border-top: 1.5px dashed #F1E7DD; }
 	.room-acts .btn-primary { flex: 1; }
 </style>
@@ -79,7 +79,7 @@
 				</div>
 				<div class="field">
 					<label for="roomKey">Custom room key (optional)</label>
-					<input id="roomKey" type="text" maxlength="12" placeholder="Leave blank for random" style="text-transform:uppercase;letter-spacing:0.08em;font-weight:700" />
+					<input id="roomKey" type="text" maxlength="12" placeholder="Optional (e.g. TEAM1)" style="text-transform:uppercase;font-weight:700" />
 				</div>
 				<button class="btn btn-primary" type="submit" id="createBtn"></button>
 			</div>
