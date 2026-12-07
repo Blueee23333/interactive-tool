@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>SparkBoard — Live session</title>
+<link rel="stylesheet" href="/static/app.css" />
+<style>
+	.wrap { max-width: 720px; margin: 0 auto; padding: 16px 16px 64px; }
+	.topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+	.top-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+	.room-head { margin-bottom: 18px; }
+	.room-head .sub { font-size: 13px; font-weight: 700; color: var(--orange); margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+	.room-head h1 { font-size: clamp(22px, 5vw, 30px); line-height: 1.2; }
+	.ribbon { height: 6px; background: linear-gradient(90deg, var(--orange), var(--tangerine), var(--yellow), var(--rose)); border-radius: 20px 20px 0 0; margin: -22px -22px 18px; }
+	.banner { display: none; align-items: center; gap: 10px; padding: 12px 16px; border-radius: var(--radius-sm); background: var(--amber-soft); border: 2px solid #F4D58D; color: #7C4F00; font-weight: 700; font-size: 14px; margin-bottom: 16px; }
+	.banner.show { display: flex; }
+	.spot-card { display: none; background: var(--amber-soft); border-color: var(--yellow); margin-bottom: 16px; }
+	.spot-card.show { display: block; }
+	.spot-lbl { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; color: #946000; margin-bottom: 6px; }
+	.spot-text { font-family: var(--font-display); font-size: 20px; font-weight: 700; }
+
+	/* Input widgets */
+	.counter { text-align: right; font-size: 12px; color: var(--muted); margin-top: 4px; }
+	.opt-list { display: flex; flex-direction: column; gap: 10px; }
+	.opt-btn { width: 100%; text-align: left; padding: 14px 16px; border-radius: var(--radius-sm); border: 2px solid var(--border); background: var(--surface-alt); font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: space-between; gap: 10px; transition: all 0.12s ease; }
+	.opt-btn:hover:not(:disabled) { border-color: var(--tangerine); background: var(--peach-soft); }
+	.opt-btn.picked { border-color: var(--orange); background: var(--peach-soft); color: var(--orange-dark); box-shadow: 0 3px 0 #F2C2A0; }
+	.scale-picks { display: flex; gap: 10px; flex-wrap: wrap; }
+	.scale-pick { flex: 1; min-width: 48px; padding: 14px 8px; border-radius: var(--radius-sm); border: 2px solid var(--border); background: var(--surface-alt); font-family: var(--font-display); font-weight: 800; font-size: 18px; text-align: center; transition: all 0.12s ease; }
+	.scale-pick:hover:not(:disabled) { border-color: var(--tangerine); background: var(--peach-soft); }
+	.scale-pick.picked { background: var(--orange); border-color: var(--orange); color: #fff; box-shadow: 0 3px 0 var(--orange-dark); }
+	.scale-labels { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); font-weight: 600; margin-top: 8px; }
+	.word-row { display: flex; gap: 10px; }
+	.word-row input { flex: 1; }
+	.my-words { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+	/* Live responses section */
+	.sec-head { display: flex; align-items: center; justify-content: space-between; margin: 26px 2px 12px; gap: 10px; flex-wrap: wrap; }
+	.sec-head h2 { font-size: 17px; display: flex; align-items: center; gap: 8px; }
+	.seg { display: inline-flex; background: var(--surface); border: 2px solid var(--border); border-radius: 12px; padding: 3px; gap: 3px; }
+	.seg button { border: 0; background: transparent; padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: 700; color: var(--muted); }
+	.seg button.sel { background: var(--orange); color: #fff; }
+
+	/* Private Q&A Card */
+	.qa-card { margin-top: 24px; border-color: #F2C2A0; background: linear-gradient(180deg, #FFFBF7 0%, #FFFFFF 100%); }
+	.qa-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: var(--rose-soft); color: #B4233C; font-size: 12px; font-weight: 700; margin-bottom: 10px; }
+	.qa-card h2 { font-size: 20px; margin-bottom: 4px; }
+	.qa-card .qa-sub { font-size: 14px; color: var(--muted); margin: 0 0 18px; }
+	.qa-done { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: var(--radius-sm); background: #ECF8F0; border: 1.5px solid #BFE6CC; color: #196F3D; font-weight: 700; font-size: 14px; margin-bottom: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+	<header class="topbar">
+		<a class="brand" href="/">
+			<span class="brand-badge" id="logoIcon"></span>
+			<span>SparkBoard</span>
+		</a>
+		<div class="top-meta">
+			<span class="pill pill-key" id="roomKeyPill"></span>
+			<span class="pill pill-off" id="connPill"><span class="dot"></span><span id="connText">Connecting</span></span>
+		</div>
+	</header>
+
+	<div class="card spot-card" id="spotCard">
+		<div class="spot-lbl" id="spotLbl"></div>
+		<div class="spot-text" id="spotText"></div>
+	</div>
+
+	<div class="card" id="mainCard">
+		<div class="ribbon"></div>
+		<div class="room-head">
+			<div class="sub" id="qTypeSub"></div>
+			<h1 id="qPrompt">Joining session…</h1>
+		</div>
+		<div class="banner" id="lockBanner"></div>
+		<div id="inputArea"></div>
+		<div class="msg" id="feedback"></div>
+	</div>
+
+	<div class="card qa-card" id="qaCard" style="display:none">
+		<div class="qa-badge" id="qaBadge"></div>
+		<h2>Post-session Q&amp;A</h2>
+		<p class="qa-sub">Your answers go privately to the presenter and are never shown on the public screen. No name needed.</p>
+		<div class="qa-done" id="qaDone" style="display:none"></div>
+		<form id="qaForm">
+			<div class="field">
+				<label for="qa1" id="qaLabel1"></label>
+				<textarea id="qa1" maxlength="600" placeholder="Share what you would like to explore further..."></textarea>
+			</div>
+			<div class="field">
+				<label for="qa2" id="qaLabel2"></label>
+				<textarea id="qa2" maxlength="600" placeholder="Any thoughts, feedback, or ideas for AI Workspace..."></textarea>
+			</div>
+			<button class="btn btn-primary" type="submit" id="qaSubmitBtn" style="width:100%"></button>
+			<div class="msg" id="qaMsg"></div>
+		</form>
+	</div>
+
+	<div id="resultsSection" style="display:none">
+		<div class="sec-head">
+			<h2 id="resTitle">Live responses</h2>
+			<div class="seg" id="sortSeg" style="display:none">
+				<button type="button" data-sort="new" class="sel">Newest</button>
+				<button type="button" data-sort="top">Most liked</button>
+				<button type="button" data-sort="mine">Mine</button>
+			</div>
+		</div>
+		<div id="resultsArea"></div>
+	</div>
+</div>
+
+<script src="/static/ui.js"></script>
+<script>
+(() => {
+	const UI = window.SparkUI;
+	const $ = (id) => document.getElementById(id);
+	const code = decodeURIComponent(location.pathname.split("/").pop() || "").toUpperCase();
+	$("logoIcon").innerHTML = UI.icon("spark");
+	$("roomKeyPill").textContent = code;
+	$("spotLbl").innerHTML = UI.icon("starFill", "ic-sm") + " Highlighted on screen";
+	$("lockBanner").innerHTML = UI.icon("lock", "ic-sm") + " Responses are paused by the presenter right now.";
+	$("qaBadge").innerHTML = UI.icon("shield", "ic-sm") + " Private to presenter only";
+	$("qaDone").innerHTML = UI.icon("check", "ic-sm") + " Thank you — your private Q&A response has been received.";
+	$("qaSubmitBtn").innerHTML = UI.icon("send", "ic-sm") + " Send privately";
+
+	let cid = localStorage.getItem("sb_cid");
+	if (!cid) {
+		cid = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now();
+		localStorage.setItem("sb_cid", cid);
+	}
+
+	let ws, state = null, sort = "new", backoff = 500, renderedQid = null, seenIds = new Set();
+
+	function setConn(on, text) {
+		$("connPill").className = "pill " + (on ? "pill-live" : "pill-off");
+		$("connText").textContent = text;
+	}
+	function showMsg(el, text, ok) {
+		el.textContent = text;
+		el.className = "msg " + (ok ? "ok" : "err");
+		clearTimeout(el._t);
+		el._t = setTimeout(() => { el.textContent = ""; }, 4000);
+	}
+	function send(payload) {
+		if (ws && ws.readyState === 1) ws.send(JSON.stringify(payload));
+	}
+
+	function connect() {
+		const proto = location.protocol === "https:" ? "wss" : "ws";
+		ws = new WebSocket(`${proto}://${location.host}/ws/${encodeURIComponent(code)}?role=participant&cid=${encodeURIComponent(cid)}`);
+		ws.onopen = () => { backoff = 500; setConn(true, "Live"); };
+		ws.onclose = (ev) => {
+			if (ev.code === 4000) {
+				setConn(false, "Session ended");
+				$("qPrompt").textContent = "This session has ended.";
+				$("inputArea").innerHTML = "";
+				return;
+			}
+			setConn(false, "Reconnecting");
+			setTimeout(connect, backoff);
+			backoff = Math.min(backoff * 2, 8000);
+		};
+		ws.onerror = () => ws.close();
+		ws.onmessage = (e) => {
+			if (e.data === "pong") return;
+			const msg = JSON.parse(e.data);
+			if (msg.type === "state") { state = msg; render(); }
+			else if (msg.type === "ok") {
+				if (msg.action === "respond") {
+					const inp = $("openInput") || $("wordInput");
+					if (inp) { inp.value = ""; const c = $("charCount"); if (c) c.textContent = "0"; }
+					showMsg($("feedback"), msg.qtype === "open" ? "Idea added to the board." : "Response recorded.", true);
+				} else if (msg.action === "submitQa") {
+					$("qa1").value = "";
+					$("qa2").value = "";
+					showMsg($("qaMsg"), "Sent privately to the presenter.", true);
+				}
+			} else if (msg.type === "error") {
+				showMsg($("feedback"), msg.message, false);
+			} else if (msg.type === "closed") {
+				ws.close(4000);
+			}
+		};
+	}
+	setInterval(() => { if (ws && ws.readyState === 1) ws.send("ping"); }, 25000);
+
+	document.querySelectorAll("#sortSeg button").forEach((b) => b.addEventListener("click", () => {
+		sort = b.dataset.sort;
+		document.querySelectorAll("#sortSeg button").forEach((x) => x.classList.toggle("sel", x === b));
+		renderResults();
+	}));
+
+	$("qaForm").addEventListener("submit", (e) => {
+		e.preventDefault();
+		const q1 = $("qa1").value.trim();
+		const q2 = $("qa2").value.trim();
+		if (!q1 && !q2) return showMsg($("qaMsg"), "Please answer at least one question before sending.", false);
+		send({ type: "submitQa", q1, q2 });
+	});
+
+	function buildInput(q) {
+		const area = $("inputArea");
+		area.innerHTML = "";
+		if (!q) {
+			area.appendChild(UI.emptyState("spark", "Waiting for the presenter", "The next question will appear here automatically."));
+			return;
+		}
+		if (q.type === "open") {
+			const form = document.createElement("form");
+			form.innerHTML = `<div class="field"><textarea id="openInput" maxlength="280" placeholder="Type your idea anonymously..."></textarea><div class="counter"><span id="charCount">0</span>/280</div></div><button class="btn btn-primary" type="submit" id="sendOpenBtn" style="width:100%">${UI.icon("send", "ic-sm")} Share idea</button>`;
+			const ta = form.querySelector("#openInput");
+			ta.addEventListener("input", () => { form.querySelector("#charCount").textContent = ta.value.length; });
+			form.addEventListener("submit", (e) => {
+				e.preventDefault();
+				const val = ta.value.trim();
+				if (val.length < 2) return showMsg($("feedback"), "Please write at least 2 characters.", false);
+				send({ type: "respond", qid: q.id, value: val });
+			});
+			area.appendChild(form);
+		} else if (q.type === "poll") {
+			const list = document.createElement("div");
+			list.className = "opt-list";
+			list.id = "pollOpts";
+			(q.options || []).forEach((opt, idx) => {
+				const btn = document.createElement("button");
+				btn.type = "button";
+				btn.className = "opt-btn";
+				btn.dataset.idx = String(idx);
+				btn.innerHTML = `<span class="lbl"></span><span class="chk"></span>`;
+				btn.querySelector(".lbl").textContent = opt;
+				btn.onclick = () => send({ type: "respond", qid: q.id, value: idx });
+				list.appendChild(btn);
+			});
+			area.appendChild(list);
+		} else if (q.type === "wordcloud") {
+			const limit = Number(q.settings?.maxPerPerson ?? 3);
+			const form = document.createElement("form");
+			form.innerHTML = `<div class="word-row"><input id="wordInput" type="text" maxlength="25" placeholder="Type a word or short phrase..." /><button class="btn btn-primary" type="submit" id="sendWordBtn">${UI.icon("plus", "ic-sm")} Add</button></div><div class="hint" style="margin-top:6px;font-size:12px;color:var(--muted)">Up to ${limit} words per person.</div><div class="my-words" id="myWords"></div>`;
+			const inp = form.querySelector("#wordInput");
+			form.addEventListener("submit", (e) => {
+				e.preventDefault();
+				const val = inp.value.trim();
+				if (!val) return;
+				send({ type: "respond", qid: q.id, value: val });
+			});
+			area.appendChild(form);
+		} else if (q.type === "scale") {
+			const min = Number(q.settings?.min ?? 1);
+			const max = Number(q.settings?.max ?? 5);
+			const row = document.createElement("div");
+			row.className = "scale-picks";
+			row.id = "scalePicks";
+			for (let v = min; v <= max; v++) {
+				const b = document.createElement("button");
+				b.type = "button";
+				b.className = "scale-pick";
+				b.dataset.val = String(v);
+				b.textContent = String(v);
+				b.onclick = () => send({ type: "respond", qid: q.id, value: v });
+				row.appendChild(b);
+			}
+			const lbls = document.createElement("div");
+			lbls.className = "scale-labels";
+			lbls.innerHTML = `<span class="lo"></span><span class="hi"></span>`;
+			lbls.querySelector(".lo").textContent = q.settings?.lowLabel || String(min);
+			lbls.querySelector(".hi").textContent = q.settings?.highLabel || String(max);
+			area.append(row, lbls);
+		}
+	}
+
+	function syncInputState() {
+		const q = state.question;
+		const locked = !!state.locked;
+		$("lockBanner").classList.toggle("show", locked);
+		if (!q) return;
+		if (q.type === "open") {
+			const btn = $("sendOpenBtn");
+			if (btn) btn.disabled = locked;
+		} else if (q.type === "poll") {
+			document.querySelectorAll("#pollOpts .opt-btn").forEach((b) => {
+				const picked = state.mine !== null && Number(b.dataset.idx) === Number(state.mine);
+				b.classList.toggle("picked", picked);
+				b.disabled = locked;
+				b.querySelector(".chk").innerHTML = picked ? UI.icon("check", "ic-sm") : "";
+			});
+		} else if (q.type === "wordcloud") {
+			const words = Array.isArray(state.mine) ? state.mine : [];
+			const limit = Number(q.settings?.maxPerPerson ?? 3);
+			const btn = $("sendWordBtn");
+			if (btn) btn.disabled = locked || words.length >= limit;
+			const mw = $("myWords");
+			if (mw) {
+				mw.innerHTML = "";
+				words.forEach((w) => {
+					const p = document.createElement("span");
+					p.className = "pill";
+					p.textContent = w;
+					mw.appendChild(p);
+				});
+			}
+		} else if (q.type === "scale") {
+			document.querySelectorAll("#scalePicks .scale-pick").forEach((b) => {
+				b.classList.toggle("picked", state.mine !== null && Number(b.dataset.val) === Number(state.mine));
+				b.disabled = locked;
+			});
+		}
+	}
+
+	function renderResults() {
+		const sec = $("resultsSection");
+		const area = $("resultsArea");
+		area.innerHTML = "";
+		const q = state.question;
+		const res = state.results;
+		if (!q || !res) { sec.style.display = "none"; return; }
+		sec.style.display = "block";
+		$("sortSeg").style.display = q.type === "open" && state.showResults ? "inline-flex" : "none";
+		$("resTitle").textContent = q.type === "open" ? `Shared ideas (${res.count || 0})` : `Live results (${res.count || 0})`;
+
+		if (res.hiddenResults) {
+			area.appendChild(UI.emptyState("eyeOff", "Results hidden for now", "The presenter will reveal results on screen shortly."));
+			return;
+		}
+		if (q.type === "open") {
+			let items = (res.items || []).slice();
+			if (sort === "mine") items = items.filter((i) => i.mine);
+			if (sort === "top") items.sort((a, b) => b.votes - a.votes || b.id - a.id);
+			else items.sort((a, b) => b.id - a.id);
+			if (!items.length) {
+				area.appendChild(UI.emptyState("message", sort === "mine" ? "No ideas from you yet" : "Be the first to share", "Ideas submitted here appear live for everyone."));
+				return;
+			}
+			const grid = document.createElement("div");
+			grid.className = "idea-grid";
+			items.forEach((item) => {
+				const card = document.createElement("div");
+				card.className = "idea-card" + (seenIds.has(item.id) ? " no-anim" : "");
+				seenIds.add(item.id);
+				card.style.setProperty("--card-accent", UI.accent(item.id));
+				const txt = document.createElement("div");
+				txt.className = "idea-text";
+				txt.textContent = item.text;
+				const foot = document.createElement("div");
+				foot.className = "idea-foot";
+				const tag = document.createElement("span");
+				tag.innerHTML = item.mine ? `<span class="pill">Your idea</span>` : `<span style="font-size:12px;color:var(--muted)">Anonymous</span>`;
+				const like = document.createElement("button");
+				like.type = "button";
+				like.className = "like-btn" + (item.voted ? " voted" : "");
+				like.innerHTML = UI.icon(item.voted ? "heartFill" : "heart", "ic-sm") + `<span>${item.votes}</span>`;
+				like.onclick = () => send({ type: "vote", rid: item.id });
+				foot.append(tag, like);
+				card.append(txt, foot);
+				grid.appendChild(card);
+			});
+			area.appendChild(grid);
+		} else if (q.type === "poll") {
+			UI.renderPoll(area, res);
+		} else if (q.type === "wordcloud") {
+			UI.renderWordCloud(area, res);
+		} else if (q.type === "scale") {
+			UI.renderScale(area, res, q.settings);
+		}
+	}
+
+	function render() {
+		document.title = `${state.room?.title || code} — SparkBoard`;
+		const q = state.question;
+		if (q) {
+			const meta = UI.TYPE_META[q.type] || UI.TYPE_META.open;
+			$("qTypeSub").innerHTML = UI.icon(meta.icon, "ic-sm") + ` ${meta.label}` + (q.total > 1 ? ` · Question ${q.index + 1} of ${q.total}` : "");
+			$("qPrompt").textContent = q.prompt;
+		} else {
+			$("qTypeSub").innerHTML = UI.icon("spark", "ic-sm") + ` ${state.room?.title || "Session"}`;
+			$("qPrompt").textContent = "Waiting for the next question";
+		}
+
+		const qKey = q ? `${q.id}:${q.type}:${JSON.stringify(q.options)}:${JSON.stringify(q.settings)}` : "none";
+		if (renderedQid !== qKey) {
+			renderedQid = qKey;
+			seenIds.clear();
+			buildInput(q);
+		}
+		syncInputState();
+
+		// Spotlight
+		const sp = state.spotlight && state.results?.kind === "open" && (state.results.items || []).find((i) => i.id === state.spotlight);
+		$("spotCard").classList.toggle("show", !!sp);
+		if (sp) $("spotText").textContent = sp.text;
+
+		// Private Post-Session Q&A form
+		$("qaCard").style.display = state.qaOpen ? "block" : "none";
+		if (state.qaOpen && Array.isArray(state.qaPrompts)) {
+			$("qaLabel1").textContent = "1. " + state.qaPrompts[0];
+			$("qaLabel2").textContent = "2. " + state.qaPrompts[1];
+			$("qaDone").style.display = state.myQaSubmitted ? "flex" : "none";
+		}
+
+		renderResults();
+	}
+
+	connect();
+})();
+</script>
+</body>
+</html>

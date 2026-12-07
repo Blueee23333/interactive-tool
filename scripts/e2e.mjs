@@ -1,7 +1,10 @@
-// End-to-end smoke test. Usage: node e2e.mjs <baseUrl> <password>
+// Full end-to-end test for SparkBoard (rooms, all 4 question types, anonymous input, private 2-question Q&A)
+// Usage: node scripts/e2e.mjs <baseUrl> <password>
 const BASE = process.argv[2] || "http://localhost:8787";
 const PW = process.argv[3];
+if (!PW) { console.error("Usage: node scripts/e2e.mjs <baseUrl> <password>"); process.exit(1); }
 const WSBASE = BASE.replace(/^http/, "ws");
+
 let failures = 0;
 const ok = (cond, label) => { console.log(`${cond ? "PASS" : "FAIL"}  ${label}`); if (!cond) failures++; };
 
@@ -20,100 +23,110 @@ function open(url, headers) {
 		ws.onerror = (e) => reject(new Error("ws error " + (e.message || "")));
 	});
 }
-const waitFor = (ws, pred, ms = 5000) => new Promise((res, rej) => {
+const waitFor = (ws, pred, ms = 6000) => new Promise((res, rej) => {
 	const hit = ws.msgs.slice().reverse().find(pred);
 	if (hit) return res(hit);
-	const t = setTimeout(() => rej(new Error("timeout")), ms);
+	const t = setTimeout(() => rej(new Error("timeout waiting for state")), ms);
 	ws.waiters.push({ pred, res: (m) => { clearTimeout(t); res(m); } });
 });
-const lastState = (ws) => ws.msgs.filter((m) => m.type === "state").at(-1);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// pages
+// 1. Pages & public lookup
 let r = await fetch(BASE + "/");
-ok(r.status === 200 && (await r.text()).includes("Submit idea"), "participant page loads");
-r = await fetch(BASE + "/presenter");
-ok(r.status === 200 && (await r.text()).includes("Presenter login"), "presenter page loads");
+ok(r.status === 200 && (await r.text()).includes("SparkBoard"), "join page loads with SparkBoard branding");
+r = await fetch(BASE + "/api/rooms/SKILLS");
+ok(r.status === 200, "default SKILLS room exists");
 
-// auth
-r = await fetch(BASE + "/api/me");
-ok(r.status === 401, "presenter /api/me is 401 without cookie");
-r = await fetch(BASE + "/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: "nope" }) });
-ok(r.status === 401, "wrong password rejected");
-r = await fetch(BASE + "/api/export.csv");
-ok(r.status === 401, "export requires login");
-let rejected = false;
-try { const w = await open(`${WSBASE}/ws?role=presenter&cid=x`); w.close(); } catch { rejected = true; }
-ok(rejected, "presenter websocket rejected without login");
+// 2. Auth guards
+ok((await fetch(BASE + "/api/me")).status === 401, "/api/me requires login");
+ok((await fetch(BASE + "/api/rooms")).status === 401, "/api/rooms requires login");
+let wsRejected = false;
+try { const w = await open(`${WSBASE}/ws/SKILLS?role=presenter&cid=x`); w.close(); } catch { wsRejected = true; }
+ok(wsRejected, "presenter websocket rejected without login");
 
 r = await fetch(BASE + "/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: PW }) });
 const cookie = (r.headers.get("set-cookie") || "").split(";")[0];
-ok(r.status === 200 && cookie.startsWith("presenter_token="), "correct password sets cookie");
-r = await fetch(BASE + "/api/me", { headers: { Cookie: cookie } });
-ok(r.status === 200, "/api/me OK with cookie");
+ok(r.status === 200 && cookie.startsWith("presenter_token="), "presenter login succeeds");
 
-// realtime
-const pres = await open(`${WSBASE}/ws?role=presenter&cid=pres-test`, { Cookie: cookie });
-await waitFor(pres, (m) => m.type === "state");
-pres.send(JSON.stringify({ type: "clear" }));
-pres.send(JSON.stringify({ type: "lock", locked: false }));
-await sleep(300);
+// 3. Verify SKILLS room has revised main question + 2 revised Q&A prompts
+const skillsPres = await open(`${WSBASE}/ws/SKILLS?role=presenter&cid=pres-skills`, { Cookie: cookie });
+const skillsState = await waitFor(skillsPres, (m) => m.type === "state");
+ok(skillsState.questions.length >= 1 && skillsState.questions[0].type === "open" && skillsState.questions[0].prompt.includes("daily work"), "SKILLS room seeded with revised free-text question");
+ok(skillsState.qaPrompts.length === 2 && skillsState.qaPrompts[0].includes("AI Workspace") && skillsState.qaPrompts[1].includes("AI Workspace"), "SKILLS room has 2 revised Q&A prompts");
+skillsPres.close();
 
-const a = await open(`${WSBASE}/ws?role=participant&cid=alice-${Date.now()}`);
-const b = await open(`${WSBASE}/ws?role=participant&cid=bob-${Date.now()}`);
+// 4. Create a temporary custom-key room for full workflow testing
+const testKey = "E2E" + String(Date.now()).slice(-4);
+r = await fetch(BASE + "/api/rooms", { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ title: "E2E Test Session", code: testKey }) });
+ok(r.status === 200, `custom room ${testKey} created`);
+
+const pres = await open(`${WSBASE}/ws/${testKey}?role=presenter&cid=pres`, { Cookie: cookie });
+const pInit = await waitFor(pres, (m) => m.type === "state");
+const qOpenId = pInit.activeId;
+
+const alice = await open(`${WSBASE}/ws/${testKey}?role=participant&cid=alice`);
+const bob = await open(`${WSBASE}/ws/${testKey}?role=participant&cid=bob`);
 await waitFor(pres, (m) => m.type === "state" && m.participants >= 2);
-ok(true, "presenter sees 2 participants online");
+ok(true, "presenter sees 2 anonymous participants online");
 
-a.send(JSON.stringify({ type: "submit", text: "Auto-summarise meeting notes into action items", category: "Meetings", name: "Alice" }));
-await waitFor(a, (m) => m.type === "submitted");
-const ps = await waitFor(pres, (m) => m.type === "state" && m.ideas.some((i) => i.text.startsWith("Auto-summarise")));
-ok(ps.ideas[0].name === "Alice" && ps.ideas[0].category === "Meetings", "presenter receives idea live");
-const bs = await waitFor(b, (m) => m.type === "state" && m.ideas.length === 1);
-ok(bs.ideas[0].mine === false, "other participant receives idea live");
+// 5. Free text response + like + spotlight
+alice.send(JSON.stringify({ type: "respond", qid: qOpenId, value: "Automate weekly status summary decks" }));
+await waitFor(alice, (m) => m.type === "ok" && m.action === "respond");
+const openState = await waitFor(pres, (m) => m.type === "state" && m.results?.items?.length === 1);
+ok(openState.results.items[0].text === "Automate weekly status summary decks", "free-text idea arrives live");
+const rid = openState.results.items[0].id;
+bob.send(JSON.stringify({ type: "vote", rid }));
+await waitFor(pres, (m) => m.type === "state" && m.results?.items?.[0]?.votes === 1);
+ok(true, "upvoting works live");
+pres.send(JSON.stringify({ type: "spotlight", id: rid }));
+await waitFor(bob, (m) => m.type === "state" && m.spotlight === rid);
+ok(true, "spotlight syncs to participants");
 
-a.send(JSON.stringify({ type: "submit", text: "Auto-summarise meeting notes into action items", category: "Meetings", name: "Alice" }));
-await sleep(1600);
-a.send(JSON.stringify({ type: "submit", text: "Auto-summarise meeting notes into action items", category: "Meetings", name: "Alice" }));
-const dupErr = await waitFor(a, (m) => m.type === "error");
-ok(!!dupErr, "duplicate / rapid submissions blocked: " + dupErr.message);
+// 6. Add & test Multiple Choice Poll
+pres.send(JSON.stringify({ type: "addQuestion", activate: true, question: { type: "poll", prompt: "Best area for a skill?", options: ["Meetings", "Reports", "Research"] } }));
+const pollSt = await waitFor(alice, (m) => m.type === "state" && m.question?.type === "poll");
+alice.send(JSON.stringify({ type: "respond", qid: pollSt.question.id, value: 1 }));
+await waitFor(pres, (m) => m.type === "state" && m.results?.kind === "poll" && m.results.counts[1] === 1);
+ok(true, "multiple-choice poll works live");
 
-const id = bs.ideas[0].id;
-b.send(JSON.stringify({ type: "vote", id }));
-const voted = await waitFor(pres, (m) => m.type === "state" && m.ideas.find((i) => i.id === id)?.votes === 1);
-ok(!!voted, "like counted");
-b.send(JSON.stringify({ type: "vote", id }));
-await waitFor(pres, (m) => m.type === "state" && m.ideas.find((i) => i.id === id)?.votes === 0);
-ok(true, "like toggles off");
+// 7. Add & test Word Cloud
+pres.send(JSON.stringify({ type: "addQuestion", activate: true, question: { type: "wordcloud", prompt: "One word for AI", settings: { maxPerPerson: 3 } } }));
+const wcSt = await waitFor(alice, (m) => m.type === "state" && m.question?.type === "wordcloud");
+alice.send(JSON.stringify({ type: "respond", qid: wcSt.question.id, value: "Speed" }));
+await waitFor(pres, (m) => m.type === "state" && m.results?.kind === "wordcloud" && m.results.words.some((w) => w.word === "Speed"));
+ok(true, "word cloud works live");
 
-// participant cannot moderate
-b.send(JSON.stringify({ type: "delete", id }));
-await sleep(400);
-ok(lastState(pres).ideas.length === 1, "participant cannot delete ideas");
+// 8. Add & test Rating Scale
+pres.send(JSON.stringify({ type: "addQuestion", activate: true, question: { type: "scale", prompt: "Readiness?", settings: { min: 1, max: 5, lowLabel: "Low", highLabel: "High" } } }));
+const scSt = await waitFor(alice, (m) => m.type === "state" && m.question?.type === "scale");
+alice.send(JSON.stringify({ type: "respond", qid: scSt.question.id, value: 5 }));
+await waitFor(pres, (m) => m.type === "state" && m.results?.kind === "scale" && m.results.average === 5);
+ok(true, "rating scale works live");
 
-// presenter controls
-pres.send(JSON.stringify({ type: "hide", id, hidden: true }));
-await waitFor(b, (m) => m.type === "state" && m.ideas.length === 0);
-const hiddenState = await waitFor(pres, (m) => m.type === "state" && m.ideas[0]?.hidden === true);
-ok(!!hiddenState, "hide removes idea from participants, presenter still sees it");
-pres.send(JSON.stringify({ type: "hide", id, hidden: false }));
-pres.send(JSON.stringify({ type: "spotlight", id }));
-await waitFor(b, (m) => m.type === "state" && m.spotlight === id);
-ok(true, "spotlight shown to participants");
-pres.send(JSON.stringify({ type: "lock", locked: true }));
-await waitFor(b, (m) => m.type === "state" && m.locked);
-b.send(JSON.stringify({ type: "submit", text: "Should be blocked", category: "Other" }));
-const lockErr = await waitFor(b, (m) => m.type === "error");
-ok(/closed/i.test(lockErr.message), "locked room blocks submissions");
-pres.send(JSON.stringify({ type: "lock", locked: false }));
+// 9. Private Post-Session Q&A (2 questions, NEVER exposed to participants)
+alice.send(JSON.stringify({ type: "submitQa", q1: "Should fail while closed", q2: "" }));
+const closedErr = await waitFor(alice, (m) => m.type === "error");
+ok(/not open/i.test(closedErr.message), "Q&A blocked before presenter opens it");
 
-r = await fetch(BASE + "/api/export.csv", { headers: { Cookie: cookie } });
+pres.send(JSON.stringify({ type: "settings", qaOpen: true }));
+await waitFor(alice, (m) => m.type === "state" && m.qaOpen === true);
+alice.send(JSON.stringify({ type: "submitQa", q1: "How to connect internal docs safely?", q2: "More templates please" }));
+await waitFor(alice, (m) => m.type === "ok" && m.action === "submitQa");
+const presQa = await waitFor(pres, (m) => m.type === "state" && m.qa?.length === 1);
+ok(presQa.qa[0].q1.includes("internal docs") && presQa.qa[0].q2.includes("templates"), "presenter receives private 2-question Q&A");
+
+await sleep(200);
+const bobLatest = bob.msgs.filter((m) => m.type === "state").at(-1);
+ok(bobLatest && !("qa" in bobLatest) && !JSON.stringify(bobLatest).includes("internal docs"), "private Q&A NEVER leaks to other participants");
+
+// 10. CSV Export & Cleanup
+r = await fetch(`${BASE}/api/rooms/${testKey}/export.csv`, { headers: { Cookie: cookie } });
 const csv = await r.text();
-ok(r.status === 200 && csv.includes("Auto-summarise"), "CSV export works");
+ok(r.status === 200 && csv.includes("Automate weekly status") && csv.includes("internal docs"), "CSV export includes responses and private Q&A");
 
-pres.send(JSON.stringify({ type: "clear" }));
-await waitFor(b, (m) => m.type === "state" && m.ideas.length === 0 && !m.spotlight);
-ok(true, "clear all works");
+alice.close(); bob.close(); pres.close();
+r = await fetch(`${BASE}/api/rooms/${testKey}`, { method: "DELETE", headers: { Cookie: cookie } });
+ok(r.status === 200, `temporary room ${testKey} cleaned up`);
 
-a.close(); b.close(); pres.close();
 console.log(failures ? `\n${failures} FAILURE(S)` : "\nALL TESTS PASSED");
 process.exit(failures ? 1 : 0);

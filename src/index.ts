@@ -1,33 +1,33 @@
 import { DurableObject, env } from "cloudflare:workers";
-import participantHtml from "./pages/participant.html?raw";
-import presenterHtml from "./pages/presenter.html?raw";
-
-export const QUESTION = "What kind of skill can we build for our daily work?";
-export const CATEGORIES = ["Automation", "Writing", "Data & Reports", "Meetings", "Research", "Coding", "Other"];
+import joinHtml from "./pages/join.html?raw";
+import roomHtml from "./pages/room.html?raw";
+import hostHtml from "./pages/host.html?raw";
+import consoleHtml from "./pages/console.html?raw";
+import appCss from "./pages/app.css.txt?raw";
+import uiJs from "./pages/ui.js.txt?raw";
 
 const COOKIE = "presenter_token";
-const MAX_TEXT = 280;
-const MAX_NAME = 40;
+
+export const APP_NAME = "SparkBoard";
+export const DEFAULT_MAIN_QUESTION = "What skills or workflows could we build to make our daily work easier?";
+export const DEFAULT_QA_PROMPTS: [string, string] = [
+	"What topics or details would you like to learn more about regarding AI or AI Workspace?",
+	"Do you have any additional comments, feedback, or suggestions for AI Workspace?",
+];
 
 interface Env {
 	ROOM: DurableObjectNamespace<Room>;
+	REGISTRY: DurableObjectNamespace<Registry>;
 	PRESENTER_PASSWORD: string;
 }
 const E = env as unknown as Env;
 
-// ---------- auth helpers ----------
+// ---------------------------------------------------------------- helpers
 async function presenterToken(password: string): Promise<string> {
-	const key = await crypto.subtle.importKey(
-		"raw",
-		new TextEncoder().encode(password),
-		{ name: "HMAC", hash: "SHA-256" },
-		false,
-		["sign"],
-	);
+	const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
 	const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("presenter-session-v1"));
 	return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-
 function safeEqual(a: string, b: string): boolean {
 	const ea = new TextEncoder().encode(a);
 	const eb = new TextEncoder().encode(b);
@@ -36,54 +36,57 @@ function safeEqual(a: string, b: string): boolean {
 	for (let i = 0; i < ea.length; i++) diff |= ea[i] ^ eb[i];
 	return diff === 0;
 }
-
 function getCookie(req: Request, name: string): string | null {
-	const header = req.headers.get("Cookie") || "";
-	for (const part of header.split(";")) {
+	for (const part of (req.headers.get("Cookie") || "").split(";")) {
 		const [k, ...v] = part.trim().split("=");
 		if (k === name) return decodeURIComponent(v.join("="));
 	}
 	return null;
 }
-
 async function isPresenter(req: Request): Promise<boolean> {
 	const pw = E.PRESENTER_PASSWORD;
-	if (!pw) return false;
 	const token = getCookie(req, COOKIE);
-	if (!token) return false;
+	if (!pw || !token) return false;
 	return safeEqual(token, await presenterToken(pw));
 }
-
 function json(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
-	return new Response(JSON.stringify(data), {
-		status,
-		headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...headers },
-	});
+	return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...headers } });
 }
-
-function html(body: string): Response {
-	return new Response(body, {
-		headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
-	});
+function asset(body: string, type: string, cache = "no-store"): Response {
+	return new Response(body, { headers: { "Content-Type": type, "Cache-Control": cache } });
 }
-
-function room() {
-	return E.ROOM.get(E.ROOM.idFromName("main"));
+export function normalizeCode(raw: string): string {
+	return String(raw || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 12);
 }
+function randomCode(): string {
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+	const bytes = crypto.getRandomValues(new Uint8Array(6));
+	return [...bytes].map((b) => alphabet[b % alphabet.length]).join("");
+}
+const registry = () => E.REGISTRY.get(E.REGISTRY.idFromName("global"));
+const roomStub = (code: string) => E.ROOM.get(E.ROOM.idFromName("room:" + code));
 
-// ---------- Worker ----------
+// ---------------------------------------------------------------- worker
 export default {
 	async fetch(req: Request): Promise<Response> {
 		const url = new URL(req.url);
 		const path = url.pathname.replace(/\/+$/, "") || "/";
+		const method = req.method;
 
-		if (path === "/" && req.method === "GET") return html(participantHtml);
-		if (path === "/presenter" && req.method === "GET") return html(presenterHtml);
-		if (path === "/health") return json({ ok: true });
+		// pages & assets
+		if (method === "GET") {
+			if (path === "/") return asset(joinHtml, "text/html; charset=utf-8");
+			if (/^\/r\/[A-Za-z0-9-]{1,12}$/.test(path)) return asset(roomHtml, "text/html; charset=utf-8");
+			if (path === "/host") return asset(hostHtml, "text/html; charset=utf-8");
+			if (/^\/host\/[A-Za-z0-9-]{1,12}$/.test(path)) return asset(consoleHtml, "text/html; charset=utf-8");
+			if (path === "/presenter") return Response.redirect(url.origin + "/host", 302);
+			if (path === "/static/app.css") return asset(appCss, "text/css; charset=utf-8", "public, max-age=60");
+			if (path === "/static/ui.js") return asset(uiJs, "text/javascript; charset=utf-8", "public, max-age=60");
+			if (path === "/health") return json({ ok: true, app: APP_NAME });
+		}
 
-		if (path === "/api/config") return json({ question: QUESTION, categories: CATEGORIES });
-
-		if (path === "/api/login" && req.method === "POST") {
+		// auth
+		if (path === "/api/login" && method === "POST") {
 			let password = "";
 			try {
 				password = String(((await req.json()) as { password?: string }).password || "");
@@ -93,90 +96,216 @@ export default {
 			const expected = E.PRESENTER_PASSWORD;
 			if (!expected || !safeEqual(password, expected)) {
 				await new Promise((r) => setTimeout(r, 400));
-				return json({ ok: false, error: "Wrong password" }, 401);
+				return json({ ok: false, error: "Incorrect password. Please try again." }, 401);
 			}
-			const token = await presenterToken(expected);
 			const secure = url.protocol === "https:" ? "; Secure" : "";
-			return json({ ok: true }, 200, {
-				"Set-Cookie": `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200${secure}`,
+			return json({ ok: true }, 200, { "Set-Cookie": `${COOKIE}=${await presenterToken(expected)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200${secure}` });
+		}
+		if (path === "/api/logout" && method === "POST") {
+			return json({ ok: true }, 200, { "Set-Cookie": `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0` });
+		}
+		if (path === "/api/me") return (await isPresenter(req)) ? json({ ok: true }) : json({ ok: false }, 401);
+
+		// public room lookup
+		let m = path.match(/^\/api\/rooms\/([A-Za-z0-9-]{1,12})$/);
+		if (m && method === "GET") {
+			const room = await registry().get(normalizeCode(m[1]));
+			return room ? json({ ok: true, room }) : json({ ok: false, error: "No room found with that key." }, 404);
+		}
+
+		// host room management
+		if (path === "/api/rooms") {
+			if (!(await isPresenter(req))) return json({ ok: false }, 401);
+			if (method === "GET") return json({ ok: true, rooms: await registry().list() });
+			if (method === "POST") {
+				let body: { code?: string; title?: string } = {};
+				try {
+					body = await req.json();
+				} catch {
+					/* empty */
+				}
+				const title = String(body.title || "").trim().slice(0, 80) || "Untitled Session";
+				const code = normalizeCode(body.code || "") || randomCode();
+				if (code.length < 3) return json({ ok: false, error: "Room keys must have at least 3 letters or numbers." }, 400);
+				const created = await registry().create(code, title);
+				if (!created) return json({ ok: false, error: `The room key ${code} is already in use.` }, 409);
+				await roomStub(code).init(code, title, false);
+				return json({ ok: true, room: created });
+			}
+		}
+		if (m && method === "DELETE") {
+			if (!(await isPresenter(req))) return json({ ok: false }, 401);
+			const code = normalizeCode(m[1]);
+			await roomStub(code).destroy();
+			await registry().remove(code);
+			return json({ ok: true });
+		}
+		m = path.match(/^\/api\/rooms\/([A-Za-z0-9-]{1,12})\/export\.csv$/);
+		if (m) {
+			if (!(await isPresenter(req))) return json({ ok: false }, 401);
+			const code = normalizeCode(m[1]);
+			const csv = await roomStub(code).exportCsv();
+			return new Response(csv, {
+				headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="sparkboard-${code}.csv"` },
 			});
 		}
 
-		if (path === "/api/logout" && req.method === "POST") {
-			return json({ ok: true }, 200, { "Set-Cookie": `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0` });
-		}
-
-		if (path === "/api/me") {
-			return (await isPresenter(req)) ? json({ ok: true }) : json({ ok: false }, 401);
-		}
-
-		if (path === "/api/export.csv") {
-			if (!(await isPresenter(req))) return json({ ok: false }, 401);
-			return room().fetch("https://room/export");
-		}
-
-		if (path === "/ws") {
-			if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-				return new Response("Expected WebSocket", { status: 426 });
-			}
+		// websocket
+		m = path.match(/^\/ws\/([A-Za-z0-9-]{1,12})$/);
+		if (m) {
+			if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("Expected WebSocket", { status: 426 });
+			const code = normalizeCode(m[1]);
+			if (!(await registry().get(code))) return new Response("Room not found", { status: 404 });
 			const role = url.searchParams.get("role") === "presenter" ? "presenter" : "participant";
-			if (role === "presenter" && !(await isPresenter(req))) {
-				return new Response("Unauthorized", { status: 401 });
-			}
-			const clientId = (url.searchParams.get("cid") || "").slice(0, 64) || crypto.randomUUID();
+			if (role === "presenter" && !(await isPresenter(req))) return new Response("Unauthorized", { status: 401 });
 			const fwd = new URL("https://room/ws");
 			fwd.searchParams.set("role", role);
-			fwd.searchParams.set("cid", clientId);
-			return room().fetch(new Request(fwd, req));
+			fwd.searchParams.set("cid", (url.searchParams.get("cid") || "").slice(0, 64) || crypto.randomUUID());
+			return roomStub(code).fetch(new Request(fwd, req));
 		}
 
 		return new Response("Not found", { status: 404 });
 	},
 } satisfies ExportedHandler;
 
-// ---------- Durable Object ----------
+// ---------------------------------------------------------------- registry
+export interface RoomInfo {
+	code: string;
+	title: string;
+	created_at: number;
+}
+
+export class Registry extends DurableObject {
+	sql: SqlStorage;
+	constructor(ctx: DurableObjectState, envArg: unknown) {
+		super(ctx, envArg as never);
+		this.sql = ctx.storage.sql;
+		this.sql.exec("CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL)");
+		this.sql.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)");
+	}
+	async ensureSeed() {
+		const seeded = this.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'seeded'").toArray();
+		if (seeded.length) return;
+		this.sql.exec("INSERT INTO meta (key, value) VALUES ('seeded', '1') ON CONFLICT(key) DO NOTHING");
+		const code = "SKILLS";
+		const title = "AI Workspace Brainstorm";
+		this.sql.exec("INSERT OR IGNORE INTO rooms (code, title, created_at) VALUES (?, ?, ?)", code, title, Date.now());
+		await E.ROOM.get(E.ROOM.idFromName("room:" + code)).init(code, title, true);
+	}
+	async list(): Promise<RoomInfo[]> {
+		await this.ensureSeed();
+		return this.sql.exec<RoomInfo>("SELECT code, title, created_at FROM rooms ORDER BY created_at DESC").toArray();
+	}
+	async get(code: string): Promise<RoomInfo | null> {
+		await this.ensureSeed();
+		const rows = this.sql.exec<RoomInfo>("SELECT code, title, created_at FROM rooms WHERE code = ?", code).toArray();
+		return rows[0] || null;
+	}
+	async create(code: string, title: string): Promise<RoomInfo | null> {
+		await this.ensureSeed();
+		if (this.sql.exec("SELECT 1 FROM rooms WHERE code = ?", code).toArray().length) return null;
+		const room = { code, title, created_at: Date.now() };
+		this.sql.exec("INSERT INTO rooms (code, title, created_at) VALUES (?, ?, ?)", code, title, room.created_at);
+		return room;
+	}
+	async rename(code: string, title: string) {
+		this.sql.exec("UPDATE rooms SET title = ? WHERE code = ?", title, code);
+	}
+	async remove(code: string) {
+		this.sql.exec("DELETE FROM rooms WHERE code = ?", code);
+	}
+}
+
+// ---------------------------------------------------------------- room
 type Role = "presenter" | "participant";
+type QType = "open" | "poll" | "wordcloud" | "scale";
+const QTYPES: QType[] = ["open", "poll", "wordcloud", "scale"];
 interface Attachment {
 	role: Role;
 	cid: string;
 }
-interface IdeaRow {
+interface QuestionRow {
 	id: number;
-	text: string;
-	category: string;
-	name: string;
+	pos: number;
+	type: QType;
+	prompt: string;
+	options: string;
+	settings: string;
+}
+interface Question {
+	id: number;
+	pos: number;
+	type: QType;
+	prompt: string;
+	options: string[];
+	settings: Record<string, unknown>;
+}
+interface ResponseRow {
+	id: number;
+	qid: number;
 	client_id: string;
-	created_at: number;
+	value: string;
 	hidden: number;
-	votes: number;
+	created_at: number;
+}
+interface QaRow {
+	id: number;
+	client_id: string;
+	q1: string;
+	q2: string;
+	status: string;
+	created_at: number;
+}
+
+const SEED_QUESTIONS: Array<Omit<Question, "id" | "pos">> = [
+	{ type: "open", prompt: DEFAULT_MAIN_QUESTION, options: [], settings: {} },
+];
+
+function cleanQuestion(input: unknown): Omit<Question, "id" | "pos"> | string {
+	const q = (input || {}) as Record<string, unknown>;
+	const type = String(q.type) as QType;
+	if (!QTYPES.includes(type)) return "Choose a valid question type.";
+	const prompt = String(q.prompt || "").trim().replace(/\s+/g, " ").slice(0, 220);
+	if (prompt.length < 3) return "Write a question with at least 3 characters.";
+	let options: string[] = [];
+	const settings: Record<string, unknown> = {};
+	if (type === "poll") {
+		options = (Array.isArray(q.options) ? q.options : [])
+			.map((o) => String(o || "").trim().slice(0, 80))
+			.filter(Boolean)
+			.slice(0, 8);
+		if (options.length < 2) return "A multiple choice poll needs at least 2 options.";
+	}
+	const s = (q.settings || {}) as Record<string, unknown>;
+	if (type === "scale") {
+		const min = Math.max(0, Math.min(1, Math.round(Number(s.min ?? 1))));
+		const max = Math.max(3, Math.min(10, Math.round(Number(s.max ?? 5))));
+		settings.min = min;
+		settings.max = max;
+		settings.lowLabel = String(s.lowLabel || "").slice(0, 30);
+		settings.highLabel = String(s.highLabel || "").slice(0, 30);
+	}
+	if (type === "wordcloud") settings.maxPerPerson = Math.max(1, Math.min(5, Math.round(Number(s.maxPerPerson ?? 3))));
+	return { type, prompt, options, settings };
 }
 
 export class Room extends DurableObject {
 	sql: SqlStorage;
-	lastSubmit = new Map<string, number>();
+	lastAction = new Map<string, number>();
 
 	constructor(ctx: DurableObjectState, envArg: unknown) {
 		super(ctx, envArg as never);
 		this.sql = ctx.storage.sql;
-		this.sql.exec(`CREATE TABLE IF NOT EXISTS ideas (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			text TEXT NOT NULL,
-			category TEXT NOT NULL,
-			name TEXT NOT NULL,
-			client_id TEXT NOT NULL,
-			created_at INTEGER NOT NULL,
-			hidden INTEGER NOT NULL DEFAULT 0
-		)`);
-		this.sql.exec(`CREATE TABLE IF NOT EXISTS votes (
-			idea_id INTEGER NOT NULL,
-			client_id TEXT NOT NULL,
-			PRIMARY KEY (idea_id, client_id)
-		)`);
 		this.sql.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
+		this.sql.exec(`CREATE TABLE IF NOT EXISTS questions (id INTEGER PRIMARY KEY AUTOINCREMENT, pos INTEGER NOT NULL, type TEXT NOT NULL, prompt TEXT NOT NULL, options TEXT NOT NULL DEFAULT '[]', settings TEXT NOT NULL DEFAULT '{}')`);
+		this.sql.exec(`CREATE TABLE IF NOT EXISTS responses (id INTEGER PRIMARY KEY AUTOINCREMENT, qid INTEGER NOT NULL, client_id TEXT NOT NULL, value TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`);
+		this.sql.exec(`CREATE INDEX IF NOT EXISTS responses_qid ON responses (qid)`);
+		this.sql.exec(`CREATE TABLE IF NOT EXISTS votes (rid INTEGER NOT NULL, client_id TEXT NOT NULL, PRIMARY KEY (rid, client_id))`);
+		this.sql.exec(`CREATE TABLE IF NOT EXISTS qa_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id TEXT NOT NULL, q1 TEXT NOT NULL DEFAULT '', q2 TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new', created_at INTEGER NOT NULL)`);
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
 	}
 
-	getMeta(key: string, fallback: string): string {
+	getMeta(key: string, fallback = ""): string {
 		const rows = this.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = ?", key).toArray();
 		return rows.length ? rows[0].value : fallback;
 	}
@@ -184,103 +313,279 @@ export class Room extends DurableObject {
 		this.sql.exec("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value);
 	}
 
-	ideas(): IdeaRow[] {
+	async init(code: string, title: string, seed: boolean) {
+		if (this.getMeta("code")) return;
+		this.setMeta("code", code);
+		this.setMeta("title", title);
+		this.setMeta("locked", "0");
+		this.setMeta("qaOpen", "0");
+		this.setMeta("showResults", "1");
+		this.setMeta("qaPrompt1", DEFAULT_QA_PROMPTS[0]);
+		this.setMeta("qaPrompt2", DEFAULT_QA_PROMPTS[1]);
+		this.setMeta("active", "0");
+		const questions = seed ? SEED_QUESTIONS : [{ type: "open" as QType, prompt: DEFAULT_MAIN_QUESTION, options: [], settings: {} }];
+		questions.forEach((q, i) => this.insertQuestion(q, i));
+		const first = this.sql.exec<{ id: number }>("SELECT id FROM questions ORDER BY pos LIMIT 1").toArray()[0];
+		if (first) this.setMeta("active", String(first.id));
+	}
+
+	async destroy() {
+		for (const ws of this.ctx.getWebSockets()) {
+			try {
+				ws.send(JSON.stringify({ type: "closed" }));
+				ws.close(4000, "Room deleted");
+			} catch {
+				/* ignore */
+			}
+		}
+		await this.ctx.storage.deleteAll();
+	}
+
+	async exportCsv(): Promise<string> {
+		const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+		const lines: string[] = [];
+		lines.push(["section", "question", "type", "response", "extra", "likes", "status", "time"].join(","));
+		for (const q of this.questions()) {
+			const res = this.sql.exec<ResponseRow>("SELECT * FROM responses WHERE qid = ? ORDER BY id", q.id).toArray();
+			const votes = this.voteCounts(q.id);
+			for (const r of res) {
+				let value = r.value;
+				if (q.type === "poll") value = q.options[Number(r.value)] ?? r.value;
+				lines.push(["response", esc(q.prompt), q.type, esc(value), "", votes.get(r.id) || 0, r.hidden ? "hidden" : "visible", new Date(r.created_at).toISOString()].join(","));
+			}
+		}
+		const p1 = this.getMeta("qaPrompt1", DEFAULT_QA_PROMPTS[0]);
+		const p2 = this.getMeta("qaPrompt2", DEFAULT_QA_PROMPTS[1]);
+		for (const a of this.sql.exec<QaRow>("SELECT * FROM qa_entries ORDER BY id").toArray()) {
+			lines.push(["private_qa", esc(`${p1} | ${p2}`), "qa_form", esc(a.q1), esc(a.q2), "", a.status, new Date(a.created_at).toISOString()].join(","));
+		}
+		return lines.join("\n");
+	}
+
+	insertQuestion(q: Omit<Question, "id" | "pos">, pos?: number) {
+		const p = pos ?? (this.sql.exec<{ m: number | null }>("SELECT MAX(pos) AS m FROM questions").toArray()[0]?.m ?? -1) + 1;
+		this.sql.exec("INSERT INTO questions (pos, type, prompt, options, settings) VALUES (?, ?, ?, ?, ?)", p, q.type, q.prompt, JSON.stringify(q.options), JSON.stringify(q.settings));
+	}
+	questions(): Question[] {
 		return this.sql
-			.exec<IdeaRow>(
-				`SELECT i.id, i.text, i.category, i.name, i.client_id, i.created_at, i.hidden,
-					(SELECT COUNT(*) FROM votes v WHERE v.idea_id = i.id) AS votes
-				 FROM ideas i ORDER BY i.id ASC`,
-			)
-			.toArray();
+			.exec<QuestionRow>("SELECT * FROM questions ORDER BY pos, id")
+			.toArray()
+			.map((r) => ({ ...r, options: JSON.parse(r.options), settings: JSON.parse(r.settings) }));
+	}
+	question(id: number): Question | undefined {
+		return this.questions().find((q) => q.id === id);
+	}
+	voteCounts(qid: number): Map<number, number> {
+		const rows = this.sql.exec<{ rid: number; n: number }>("SELECT v.rid, COUNT(*) AS n FROM votes v JOIN responses r ON r.id = v.rid WHERE r.qid = ? GROUP BY v.rid", qid).toArray();
+		return new Map(rows.map((r) => [r.rid, r.n]));
+	}
+
+	results(q: Question, forPresenter: boolean) {
+		const rows = this.sql.exec<ResponseRow>("SELECT * FROM responses WHERE qid = ? ORDER BY id", q.id).toArray();
+		const visible = forPresenter ? rows : rows.filter((r) => !r.hidden);
+		const respondents = new Set(rows.map((r) => r.client_id)).size;
+		if (q.type === "open") {
+			const votes = this.voteCounts(q.id);
+			const voters = new Map<number, Set<string>>();
+			for (const v of this.sql.exec<{ rid: number; client_id: string }>("SELECT v.rid, v.client_id FROM votes v JOIN responses r ON r.id = v.rid WHERE r.qid = ?", q.id).toArray()) {
+				if (!voters.has(v.rid)) voters.set(v.rid, new Set());
+				voters.get(v.rid)!.add(v.client_id);
+			}
+			return {
+				kind: "open",
+				respondents,
+				count: rows.filter((r) => !r.hidden).length,
+				items: visible.map((r) => ({ id: r.id, text: r.value, votes: votes.get(r.id) || 0, hidden: !!r.hidden, at: r.created_at, _cid: r.client_id, _voters: voters.get(r.id) })),
+			};
+		}
+		if (q.type === "poll") {
+			const counts = q.options.map(() => 0);
+			for (const r of rows) {
+				const i = Number(r.value);
+				if (counts[i] !== undefined) counts[i]++;
+			}
+			return { kind: "poll", respondents, count: rows.length, options: q.options, counts, _byClient: new Map(rows.map((r) => [r.client_id, Number(r.value)])) };
+		}
+		if (q.type === "wordcloud") {
+			const freq = new Map<string, { word: string; n: number; hidden: boolean; ids: number[] }>();
+			for (const r of visible) {
+				const key = r.value.toLowerCase();
+				const e = freq.get(key) || { word: r.value, n: 0, hidden: !!r.hidden, ids: [] };
+				e.n++;
+				e.ids.push(r.id);
+				freq.set(key, e);
+			}
+			const mine = new Map<string, string[]>();
+			for (const r of rows) {
+				if (!mine.has(r.client_id)) mine.set(r.client_id, []);
+				mine.get(r.client_id)!.push(r.value);
+			}
+			return {
+				kind: "wordcloud",
+				respondents,
+				count: rows.filter((r) => !r.hidden).length,
+				words: [...freq.values()].sort((a, b) => b.n - a.n).slice(0, 80),
+				_byClient: mine,
+			};
+		}
+		const min = Number(q.settings.min ?? 1);
+		const max = Number(q.settings.max ?? 5);
+		const dist = Array.from({ length: max - min + 1 }, () => 0);
+		let sum = 0;
+		for (const r of rows) {
+			const v = Number(r.value);
+			if (v >= min && v <= max) {
+				dist[v - min]++;
+				sum += v;
+			}
+		}
+		return { kind: "scale", respondents, count: rows.length, min, max, dist, average: rows.length ? sum / rows.length : null, _byClient: new Map(rows.map((r) => [r.client_id, Number(r.value)])) };
+	}
+
+	roomInfo() {
+		return { code: this.getMeta("code"), title: this.getMeta("title") };
+	}
+	qaPrompts(): [string, string] {
+		return [this.getMeta("qaPrompt1", DEFAULT_QA_PROMPTS[0]), this.getMeta("qaPrompt2", DEFAULT_QA_PROMPTS[1])];
+	}
+	flags() {
+		return {
+			locked: this.getMeta("locked") === "1",
+			qaOpen: this.getMeta("qaOpen") === "1",
+			showResults: this.getMeta("showResults", "1") === "1",
+			spotlight: Number(this.getMeta("spotlight", "0")) || null,
+		};
+	}
+	participantCount(exclude?: WebSocket) {
+		return this.ctx.getWebSockets("participant").filter((w) => w !== exclude && w.readyState === WebSocket.OPEN).length;
+	}
+
+	presenterState(exclude?: WebSocket) {
+		const questions = this.questions();
+		const counts = new Map(
+			this.sql.exec<{ qid: number; n: number }>("SELECT qid, COUNT(DISTINCT client_id) AS n FROM responses GROUP BY qid").toArray().map((r) => [r.qid, r.n]),
+		);
+		const activeId = Number(this.getMeta("active", "0")) || null;
+		const active = activeId ? questions.find((q) => q.id === activeId) : undefined;
+		let results: unknown = null;
+		if (active) results = stripPrivate(this.results(active, true) as Record<string, unknown>);
+		const qa = this.sql.exec<QaRow>("SELECT id, q1, q2, status, created_at FROM qa_entries ORDER BY id DESC").toArray();
+		return {
+			type: "state",
+			role: "presenter",
+			appName: APP_NAME,
+			room: this.roomInfo(),
+			...this.flags(),
+			qaPrompts: this.qaPrompts(),
+			participants: this.participantCount(exclude),
+			activeId: active ? active.id : null,
+			questions: questions.map((q) => ({ ...q, respondents: counts.get(q.id) || 0 })),
+			results,
+			qa,
+		};
+	}
+
+	participantBase(exclude?: WebSocket) {
+		const questions = this.questions();
+		const activeId = Number(this.getMeta("active", "0")) || null;
+		const index = questions.findIndex((q) => q.id === activeId);
+		const active = index >= 0 ? questions[index] : undefined;
+		return {
+			active,
+			index,
+			total: questions.length,
+			results: active ? (this.results(active, false) as Record<string, unknown>) : null,
+			flags: this.flags(),
+			qaPrompts: this.qaPrompts(),
+			participants: this.participantCount(exclude),
+			room: this.roomInfo(),
+		};
+	}
+
+	participantState(base: ReturnType<Room["participantBase"]>, cid: string) {
+		const { active, results, flags } = base;
+		let mine: unknown = null;
+		let shared: unknown = null;
+		if (active && results) {
+			if (active.type === "open") {
+				const items = (results.items as Array<Record<string, unknown>>).map((i) => ({
+					id: i.id,
+					text: i.text,
+					votes: i.votes,
+					at: i.at,
+					mine: i._cid === cid,
+					voted: !!(i._voters as Set<string> | undefined)?.has(cid),
+				}));
+				mine = { count: items.filter((i) => i.mine).length };
+				shared = flags.showResults ? { ...stripPrivate(results), items } : { kind: "open", count: results.count, items: items.filter((i) => i.mine) };
+			} else {
+				const byClient = results._byClient as Map<string, unknown>;
+				mine = byClient.get(cid) ?? null;
+				shared = flags.showResults ? stripPrivate(results) : { kind: results.kind, count: results.count, respondents: results.respondents, hiddenResults: true };
+			}
+		}
+		// Only tell THIS participant whether they submitted the private Q&A form; NEVER return other people's Q&A entries.
+		const myQaCount = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM qa_entries WHERE client_id = ?", cid).toArray()[0]?.n || 0;
+		return {
+			type: "state",
+			role: "participant",
+			appName: APP_NAME,
+			room: base.room,
+			...flags,
+			qaPrompts: base.qaPrompts,
+			participants: base.participants,
+			question: active ? { id: active.id, type: active.type, prompt: active.prompt, options: active.options, settings: active.settings, index: base.index, total: base.total } : null,
+			results: shared,
+			mine,
+			myQaSubmitted: myQaCount > 0,
+		};
+	}
+
+	broadcast(exclude?: WebSocket) {
+		const sockets = this.ctx.getWebSockets().filter((w) => w !== exclude);
+		let presenterMsg: string | null = null;
+		let base: ReturnType<Room["participantBase"]> | null = null;
+		for (const ws of sockets) {
+			const att = ws.deserializeAttachment() as Attachment | null;
+			if (!att) continue;
+			try {
+				if (att.role === "presenter") {
+					presenterMsg ??= JSON.stringify(this.presenterState(exclude));
+					ws.send(presenterMsg);
+				} else {
+					base ??= this.participantBase(exclude);
+					ws.send(JSON.stringify(this.participantState(base, att.cid)));
+				}
+			} catch {
+				/* socket gone */
+			}
+		}
 	}
 
 	async fetch(req: Request): Promise<Response> {
 		const url = new URL(req.url);
-		if (url.pathname === "/export") return this.exportCsv();
-
+		if (!this.getMeta("code")) return new Response("Room not found", { status: 404 });
 		const role = (url.searchParams.get("role") as Role) || "participant";
 		const cid = url.searchParams.get("cid") || crypto.randomUUID();
-		const pair = new WebSocketPair();
-		const [client, server] = Object.values(pair);
+		const [client, server] = Object.values(new WebSocketPair());
 		this.ctx.acceptWebSocket(server, [role]);
 		server.serializeAttachment({ role, cid } satisfies Attachment);
-		this.sendState(server, role, cid);
 		this.broadcast();
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
-	exportCsv(): Response {
-		const esc = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
-		const lines = [["id", "idea", "category", "name", "likes", "hidden", "submitted_at"].join(",")];
-		for (const i of this.ideas()) {
-			lines.push(
-				[i.id, esc(i.text), esc(i.category), esc(i.name), i.votes, i.hidden ? "yes" : "no", new Date(i.created_at).toISOString()].join(","),
-			);
-		}
-		return new Response(lines.join("\n"), {
-			headers: {
-				"Content-Type": "text/csv; charset=utf-8",
-				"Content-Disposition": `attachment; filename="brainstorm-ideas.csv"`,
-			},
-		});
-	}
-
-	participantCount(exclude?: WebSocket): number {
-		return this.ctx.getWebSockets("participant").filter((w) => w !== exclude && w.readyState === WebSocket.OPEN).length;
-	}
-
-	buildState(role: Role, cid: string, exclude?: WebSocket) {
-		const all = this.ideas();
-		const myVotes = new Set(
-			this.sql.exec<{ idea_id: number }>("SELECT idea_id FROM votes WHERE client_id = ?", cid).toArray().map((r) => r.idea_id),
-		);
-		const visible = role === "presenter" ? all : all.filter((i) => !i.hidden);
-		const spotlightId = Number(this.getMeta("spotlight", "0")) || null;
-		const spotlight = spotlightId ? visible.find((i) => i.id === spotlightId && !i.hidden) || null : null;
-		return {
-			type: "state",
-			question: QUESTION,
-			locked: this.getMeta("locked", "0") === "1",
-			participants: this.participantCount(exclude),
-			total: all.filter((i) => !i.hidden).length,
-			spotlight: spotlight ? spotlight.id : null,
-			ideas: visible.map((i) => ({
-				id: i.id,
-				text: i.text,
-				category: i.category,
-				name: i.name,
-				votes: i.votes,
-				hidden: !!i.hidden,
-				mine: i.client_id === cid,
-				voted: myVotes.has(i.id),
-				at: i.created_at,
-			})),
-		};
-	}
-
-	sendState(ws: WebSocket, role: Role, cid: string, exclude?: WebSocket) {
+	reply(ws: WebSocket, msg: Record<string, unknown>) {
 		try {
-			ws.send(JSON.stringify(this.buildState(role, cid, exclude)));
-		} catch {
-			/* socket gone */
-		}
-	}
-
-	broadcast(exclude?: WebSocket) {
-		for (const ws of this.ctx.getWebSockets()) {
-			if (ws === exclude) continue;
-			const att = ws.deserializeAttachment() as Attachment | null;
-			if (!att) continue;
-			this.sendState(ws, att.role, att.cid, exclude);
-		}
-	}
-
-	sendError(ws: WebSocket, message: string) {
-		try {
-			ws.send(JSON.stringify({ type: "error", message }));
+			ws.send(JSON.stringify(msg));
 		} catch {
 			/* ignore */
 		}
+	}
+	tooFast(cid: string, ms: number): boolean {
+		const now = Date.now();
+		if (now - (this.lastAction.get(cid) || 0) < ms) return true;
+		this.lastAction.set(cid, now);
+		return false;
 	}
 
 	async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
@@ -294,71 +599,162 @@ export class Room extends DurableObject {
 			return;
 		}
 		const type = String(msg.type || "");
+		const err = (message: string) => this.reply(ws, { type: "error", message });
+		const isHost = att.role === "presenter";
 
-		// ---- participant + presenter actions ----
-		if (type === "submit") {
-			if (this.getMeta("locked", "0") === "1" && att.role !== "presenter") {
-				return this.sendError(ws, "Submissions are closed right now.");
+		if (type === "respond") {
+			const activeId = Number(this.getMeta("active", "0"));
+			const q = this.question(Number(msg.qid));
+			if (!q || q.id !== activeId) return err("This question is no longer active. Your view will refresh.");
+			if (this.flags().locked && !isHost) return err("Responses are currently paused by the presenter.");
+			if (q.type === "open") {
+				const text = String(msg.value || "").trim().replace(/\s+/g, " ").slice(0, 280);
+				if (text.length < 2) return err("Please write at least 2 characters.");
+				if (this.tooFast(`${q.id}:${att.cid}`, 1200)) return err("Please wait a moment before sending another idea.");
+				if (this.sql.exec("SELECT 1 FROM responses WHERE qid = ? AND client_id = ? AND lower(value) = lower(?)", q.id, att.cid, text).toArray().length)
+					return err("You have already submitted that idea.");
+				this.sql.exec("INSERT INTO responses (qid, client_id, value, created_at) VALUES (?, ?, ?, ?)", q.id, att.cid, text, Date.now());
+			} else if (q.type === "poll") {
+				const i = Math.round(Number(msg.value));
+				if (!(i >= 0 && i < q.options.length)) return err("Please select one of the options.");
+				this.sql.exec("DELETE FROM responses WHERE qid = ? AND client_id = ?", q.id, att.cid);
+				this.sql.exec("INSERT INTO responses (qid, client_id, value, created_at) VALUES (?, ?, ?, ?)", q.id, att.cid, String(i), Date.now());
+			} else if (q.type === "wordcloud") {
+				const word = String(msg.value || "").trim().replace(/\s+/g, " ").slice(0, 25);
+				if (word.length < 1) return err("Please enter a word first.");
+				const limit = Number(q.settings.maxPerPerson ?? 3);
+				const existing = this.sql.exec<{ value: string }>("SELECT value FROM responses WHERE qid = ? AND client_id = ?", q.id, att.cid).toArray();
+				if (existing.some((e) => e.value.toLowerCase() === word.toLowerCase())) return err("You already added that word.");
+				if (existing.length >= limit) return err(`You can add up to ${limit} words.`);
+				if (this.tooFast(`${q.id}:${att.cid}`, 500)) return err("Please wait a moment before adding another word.");
+				this.sql.exec("INSERT INTO responses (qid, client_id, value, created_at) VALUES (?, ?, ?, ?)", q.id, att.cid, word, Date.now());
+			} else if (q.type === "scale") {
+				const v = Math.round(Number(msg.value));
+				const min = Number(q.settings.min ?? 1);
+				const max = Number(q.settings.max ?? 5);
+				if (!(v >= min && v <= max)) return err(`Please pick a rating from ${min} to ${max}.`);
+				this.sql.exec("DELETE FROM responses WHERE qid = ? AND client_id = ?", q.id, att.cid);
+				this.sql.exec("INSERT INTO responses (qid, client_id, value, created_at) VALUES (?, ?, ?, ?)", q.id, att.cid, String(v), Date.now());
 			}
-			const text = String(msg.text || "").trim().replace(/\s+/g, " ").slice(0, MAX_TEXT);
-			if (text.length < 2) return this.sendError(ws, "Please write a bit more.");
-			const name = String(msg.name || "").trim().slice(0, MAX_NAME) || "Anonymous";
-			const category = CATEGORIES.includes(String(msg.category)) ? String(msg.category) : "Other";
-			const now = Date.now();
-			const last = this.lastSubmit.get(att.cid) || 0;
-			if (now - last < 1500) return this.sendError(ws, "Slow down a little 🙂");
-			this.lastSubmit.set(att.cid, now);
-			const dup = this.sql
-				.exec("SELECT id FROM ideas WHERE client_id = ? AND lower(text) = lower(?)", att.cid, text)
-				.toArray();
-			if (dup.length) return this.sendError(ws, "You already submitted that idea.");
-			this.sql.exec(
-				"INSERT INTO ideas (text, category, name, client_id, created_at) VALUES (?, ?, ?, ?, ?)",
-				text,
-				category,
-				name,
-				att.cid,
-				now,
-			);
-			try {
-				ws.send(JSON.stringify({ type: "submitted" }));
-			} catch {
-				/* ignore */
-			}
+			this.reply(ws, { type: "ok", action: "respond", qtype: q.type });
 			return this.broadcast();
 		}
 
 		if (type === "vote") {
-			const id = Number(msg.id);
-			const exists = this.sql.exec("SELECT id FROM ideas WHERE id = ? AND hidden = 0", id).toArray();
-			if (!exists.length) return;
-			const had = this.sql.exec("SELECT 1 FROM votes WHERE idea_id = ? AND client_id = ?", id, att.cid).toArray();
-			if (had.length) this.sql.exec("DELETE FROM votes WHERE idea_id = ? AND client_id = ?", id, att.cid);
-			else this.sql.exec("INSERT INTO votes (idea_id, client_id) VALUES (?, ?)", id, att.cid);
+			const rid = Number(msg.rid);
+			const activeId = Number(this.getMeta("active", "0"));
+			const ok = this.sql.exec("SELECT 1 FROM responses WHERE id = ? AND qid = ? AND hidden = 0", rid, activeId).toArray();
+			if (!ok.length) return;
+			if (this.sql.exec("SELECT 1 FROM votes WHERE rid = ? AND client_id = ?", rid, att.cid).toArray().length)
+				this.sql.exec("DELETE FROM votes WHERE rid = ? AND client_id = ?", rid, att.cid);
+			else this.sql.exec("INSERT INTO votes (rid, client_id) VALUES (?, ?)", rid, att.cid);
 			return this.broadcast();
 		}
 
-		// ---- presenter-only actions ----
-		if (att.role !== "presenter") return;
+		if (type === "submitQa") {
+			if (!this.flags().qaOpen) return err("The Q&A form is not open yet.");
+			const q1 = String(msg.q1 || "").trim().replace(/\s+/g, " ").slice(0, 600);
+			const q2 = String(msg.q2 || "").trim().replace(/\s+/g, " ").slice(0, 600);
+			if (!q1 && !q2) return err("Please answer at least one of the two questions before submitting.");
+			if (this.tooFast("qa:" + att.cid, 2500)) return err("Please wait a moment before sending another response.");
+			this.sql.exec("INSERT INTO qa_entries (client_id, q1, q2, created_at) VALUES (?, ?, ?, ?)", att.cid, q1, q2, Date.now());
+			this.reply(ws, { type: "ok", action: "submitQa" });
+			return this.broadcast();
+		}
+
+		// ---- host only
+		if (!isHost) return;
 		const id = Number(msg.id);
 		switch (type) {
-			case "hide":
-				this.sql.exec("UPDATE ideas SET hidden = ? WHERE id = ?", msg.hidden ? 1 : 0, id);
+			case "activate": {
+				const q = msg.id ? this.question(id) : undefined;
+				this.setMeta("active", q ? String(q.id) : "0");
+				this.setMeta("spotlight", "0");
 				break;
-			case "delete":
-				this.sql.exec("DELETE FROM votes WHERE idea_id = ?", id);
-				this.sql.exec("DELETE FROM ideas WHERE id = ?", id);
+			}
+			case "addQuestion": {
+				const q = cleanQuestion(msg.question);
+				if (typeof q === "string") return err(q);
+				this.insertQuestion(q);
+				const newId = this.sql.exec<{ id: number }>("SELECT MAX(id) AS id FROM questions").toArray()[0].id;
+				if (msg.activate) {
+					this.setMeta("active", String(newId));
+					this.setMeta("spotlight", "0");
+				}
+				this.reply(ws, { type: "ok", action: "addQuestion", id: newId });
 				break;
-			case "lock":
-				this.setMeta("locked", msg.locked ? "1" : "0");
+			}
+			case "updateQuestion": {
+				const existing = this.question(id);
+				if (!existing) return err("That question no longer exists.");
+				const q = cleanQuestion(msg.question);
+				if (typeof q === "string") return err(q);
+				const structural = q.type !== existing.type || JSON.stringify(q.options) !== JSON.stringify(existing.options) || JSON.stringify(q.settings) !== JSON.stringify(existing.settings);
+				if (structural) {
+					this.sql.exec("DELETE FROM votes WHERE rid IN (SELECT id FROM responses WHERE qid = ?)", id);
+					this.sql.exec("DELETE FROM responses WHERE qid = ?", id);
+				}
+				this.sql.exec("UPDATE questions SET type = ?, prompt = ?, options = ?, settings = ? WHERE id = ?", q.type, q.prompt, JSON.stringify(q.options), JSON.stringify(q.settings), id);
+				this.reply(ws, { type: "ok", action: "updateQuestion", id });
 				break;
+			}
+			case "deleteQuestion": {
+				this.sql.exec("DELETE FROM votes WHERE rid IN (SELECT id FROM responses WHERE qid = ?)", id);
+				this.sql.exec("DELETE FROM responses WHERE qid = ?", id);
+				this.sql.exec("DELETE FROM questions WHERE id = ?", id);
+				if (Number(this.getMeta("active")) === id) {
+					const next = this.sql.exec<{ id: number }>("SELECT id FROM questions ORDER BY pos LIMIT 1").toArray()[0];
+					this.setMeta("active", next ? String(next.id) : "0");
+					this.setMeta("spotlight", "0");
+				}
+				break;
+			}
+			case "moveQuestion": {
+				const list = this.questions();
+				const i = list.findIndex((q) => q.id === id);
+				const j = i + (Number(msg.dir) < 0 ? -1 : 1);
+				if (i < 0 || j < 0 || j >= list.length) return;
+				[list[i], list[j]] = [list[j], list[i]];
+				list.forEach((q, k) => this.sql.exec("UPDATE questions SET pos = ? WHERE id = ?", k, q.id));
+				break;
+			}
+			case "settings": {
+				if (typeof msg.title === "string" && msg.title.trim()) {
+					const title = msg.title.trim().slice(0, 80);
+					this.setMeta("title", title);
+					await E.REGISTRY.get(E.REGISTRY.idFromName("global")).rename(this.getMeta("code"), title);
+				}
+				if (typeof msg.qaPrompt1 === "string" && msg.qaPrompt1.trim()) this.setMeta("qaPrompt1", msg.qaPrompt1.trim().slice(0, 220));
+				if (typeof msg.qaPrompt2 === "string" && msg.qaPrompt2.trim()) this.setMeta("qaPrompt2", msg.qaPrompt2.trim().slice(0, 220));
+				for (const k of ["locked", "qaOpen", "showResults"]) if (typeof msg[k] === "boolean") this.setMeta(k, msg[k] ? "1" : "0");
+				break;
+			}
 			case "spotlight":
 				this.setMeta("spotlight", msg.id ? String(id) : "0");
 				break;
-			case "clear":
-				this.sql.exec("DELETE FROM votes");
-				this.sql.exec("DELETE FROM ideas");
+			case "hideResponse":
+				this.sql.exec("UPDATE responses SET hidden = ? WHERE id = ?", msg.hidden ? 1 : 0, id);
+				break;
+			case "hideWord": {
+				const ids = (Array.isArray(msg.ids) ? msg.ids : []).map(Number);
+				for (const rid of ids) this.sql.exec("UPDATE responses SET hidden = ? WHERE id = ?", msg.hidden ? 1 : 0, rid);
+				break;
+			}
+			case "deleteResponse":
+				this.sql.exec("DELETE FROM votes WHERE rid = ?", id);
+				this.sql.exec("DELETE FROM responses WHERE id = ?", id);
+				if (Number(this.getMeta("spotlight")) === id) this.setMeta("spotlight", "0");
+				break;
+			case "clearQuestion":
+				this.sql.exec("DELETE FROM votes WHERE rid IN (SELECT id FROM responses WHERE qid = ?)", id);
+				this.sql.exec("DELETE FROM responses WHERE qid = ?", id);
 				this.setMeta("spotlight", "0");
+				break;
+			case "qaStatus":
+				if (["new", "starred", "reviewed"].includes(String(msg.status))) this.sql.exec("UPDATE qa_entries SET status = ? WHERE id = ?", String(msg.status), id);
+				break;
+			case "qaDelete":
+				this.sql.exec("DELETE FROM qa_entries WHERE id = ?", id);
 				break;
 			default:
 				return;
@@ -374,8 +770,22 @@ export class Room extends DurableObject {
 		}
 		this.broadcast(ws);
 	}
-
 	async webSocketError(ws: WebSocket) {
 		this.broadcast(ws);
 	}
+}
+
+function stripPrivate(r: Record<string, unknown>) {
+	const out: Record<string, unknown> = {};
+	for (const [k, v] of Object.entries(r)) {
+		if (k.startsWith("_")) continue;
+		if (k === "items" && Array.isArray(v)) {
+			out.items = v.map((i: Record<string, unknown>) => {
+				const o: Record<string, unknown> = {};
+				for (const [ik, iv] of Object.entries(i)) if (!ik.startsWith("_")) o[ik] = iv;
+				return o;
+			});
+		} else out[k] = v;
+	}
+	return out;
 }

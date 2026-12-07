@@ -8,9 +8,11 @@ export default defineConfig({
 		entrypoint,
 		exports: {
 			Room: exports.durableObject({ storage: "sqlite" }),
+			Registry: exports.durableObject({ storage: "sqlite" }),
 		},
 		env: {
 			ROOM: bindings.durableObject({ worker: "interactive-tool", exportName: "Room" }),
+			REGISTRY: bindings.durableObject({ worker: "interactive-tool", exportName: "Registry" }),
 			PRESENTER_PASSWORD: bindings.secret(),
 		},
 	},

@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SparkBoard — Presenter Console</title>
+<link rel="stylesheet" href="/static/app.css" />
+<style>
+	html, body { height: 100%; }
+	.layout { display: flex; min-height: 100vh; }
+
+	/* Sidebar */
+	.sidebar {
+		width: 310px; flex-shrink: 0; background: var(--surface); border-right: 2px solid var(--border);
+		display: flex; flex-direction: column; padding: 16px; gap: 16px;
+	}
+	.side-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+	.side-sec-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 800; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 8px; }
+	.q-list { display: flex; flex-direction: column; gap: 8px; flex: 1; overflow-y: auto; }
+	.q-item {
+		border: 2px solid var(--border); border-radius: 14px; padding: 10px 12px; background: var(--surface-alt);
+		cursor: pointer; transition: all 0.12s ease; display: flex; flex-direction: column; gap: 6px;
+	}
+	.q-item:hover { border-color: var(--tangerine); }
+	.q-item.active { border-color: var(--orange); background: var(--peach-soft); box-shadow: 0 3px 0 #F2C2A0; }
+	.q-item-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--muted); font-weight: 700; }
+	.q-item-prompt { font-size: 14px; font-weight: 700; line-height: 1.3; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+	.q-item-acts { display: flex; gap: 4px; justify-content: flex-end; }
+
+	.qa-nav-btn {
+		width: 100%; justify-content: space-between; padding: 12px 14px; border-radius: 14px;
+		background: var(--rose-soft); border-color: #F4BCC6; color: #9F1C34; box-shadow: 0 2px 0 #F0A6B4;
+	}
+	.qa-nav-btn.active { background: var(--rose); border-color: var(--rose); color: #fff; box-shadow: 0 3px 0 #A82840; }
+
+	.qr-panel { border: 2px solid var(--border); border-radius: 16px; padding: 14px; text-align: center; background: var(--surface-alt); }
+	.qr-panel img { width: 148px; height: 148px; border-radius: 10px; background: #fff; padding: 6px; border: 1.5px solid var(--border); }
+	.qr-code-key { font-family: var(--font-display); font-weight: 800; font-size: 20px; letter-spacing: 0.12em; color: var(--orange); margin-top: 6px; }
+	.qr-url { font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+
+	/* Main stage */
+	.stage-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+	.toolbar {
+		display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+		padding: 14px 24px; background: rgba(255, 255, 255, 0.88); backdrop-filter: blur(8px);
+		border-bottom: 2px solid var(--border); position: sticky; top: 0; z-index: 10;
+	}
+	.toolbar .sp { flex: 1; }
+	.stage-body { flex: 1; padding: 26px 32px 48px; max-width: 1280px; width: 100%; margin: 0 auto; }
+
+	.stage-header {
+		display: flex; align-items: flex-start; justify-content: space-between; gap: 20px;
+		margin-bottom: 24px; flex-wrap: wrap;
+	}
+	.stage-header h1 { font-size: clamp(26px, 3.2vw, 42px); line-height: 1.15; max-width: 820px; }
+	.stage-type { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; color: var(--orange); margin-bottom: 8px; }
+	.stat-row { display: flex; gap: 10px; flex-shrink: 0; }
+	.stat-box {
+		background: var(--surface); border: 2px solid var(--border); border-radius: 16px;
+		padding: 10px 18px; min-width: 96px; text-align: center; box-shadow: 0 3px 0 var(--border);
+	}
+	.stat-box b { display: block; font-family: var(--font-display); font-size: 26px; line-height: 1.1; color: var(--orange); }
+	.stat-box span { font-size: 12px; font-weight: 700; color: var(--muted); }
+
+	/* Private Q&A View (never shown in Project Mode) */
+	.qa-view { display: none; }
+	.qa-view.show { display: block; }
+	.qa-privacy-banner {
+		display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+		padding: 16px 20px; border-radius: 16px; background: var(--rose-soft); border: 2px solid #F4BCC6; color: #9F1C34; margin-bottom: 20px;
+	}
+	.qa-entry { background: var(--surface); border: 2px solid var(--border); border-left: 6px solid var(--rose); border-radius: 16px; padding: 18px 20px; margin-bottom: 14px; box-shadow: 0 3px 0 var(--border); }
+	.qa-entry.reviewed { opacity: 0.65; border-left-color: #B0A59C; }
+	.qa-q { font-size: 12px; font-weight: 800; color: var(--muted); margin-bottom: 4px; }
+	.qa-a { font-size: 16px; font-weight: 600; margin-bottom: 12px; color: var(--ink); }
+	.qa-entry-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1.5px dashed #F1E7DD; font-size: 12px; color: var(--muted); }
+
+	/* Spotlight overlay */
+	.spot-overlay { display: none; position: fixed; inset: 0; background: rgba(45, 34, 26, 0.78); backdrop-filter: blur(6px); z-index: 40; align-items: center; justify-content: center; padding: 36px; }
+	.spot-overlay.open { display: flex; }
+	.spot-box { background: var(--surface); border: 3px solid var(--yellow); border-top: 14px solid var(--orange); border-radius: 28px; padding: 48px 56px; max-width: 960px; width: 100%; text-align: center; box-shadow: var(--shadow-pop); }
+	.spot-box .spot-t { font-family: var(--font-display); font-size: clamp(28px, 4.4vw, 56px); font-weight: 800; line-height: 1.18; margin: 18px 0 24px; }
+
+	/* Project Mode hides sidebar & private Q&A completely for clean big-screen display */
+	body.project-mode .sidebar { display: none; }
+	body.project-mode .hide-on-project { display: none !important; }
+	body.project-mode .stage-body { max-width: 1440px; }
+	.project-qr { display: none; align-items: center; gap: 14px; background: var(--surface); border: 2px solid var(--border); border-radius: 16px; padding: 10px 14px; box-shadow: 0 3px 0 var(--border); }
+	body.project-mode .project-qr { display: flex; }
+	.project-qr img { width: 72px; height: 72px; border-radius: 8px; }
+
+	/* Type selector in modal */
+	.type-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 14px; }
+	.type-card { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 12px; border: 2px solid var(--border); background: var(--surface-alt); font-weight: 700; font-size: 14px; text-align: left; }
+	.type-card.sel { border-color: var(--orange); background: var(--peach-soft); color: var(--orange-dark); }
+	.opt-edit-row { display: flex; gap: 8px; margin-bottom: 8px; }
+
+	@media (max-width: 900px) {
+		.layout { flex-direction: column; }
+		.sidebar { width: 100%; border-right: 0; border-bottom: 2px solid var(--border); }
+	}
+</style>
+</head>
+<body>
+<div class="layout">
+	<aside class="sidebar">
+		<div class="side-top">
+			<a class="brand" href="/host" title="All rooms">
+				<span class="brand-badge" id="logoIcon"></span>
+				<span>SparkBoard</span>
+			</a>
+			<a class="btn btn-sm btn-ghost" href="/host" id="backRoomsBtn">Rooms</a>
+		</div>
+
+		<div class="qr-panel">
+			<img id="qrImg" alt="Join room QR code" />
+			<div class="qr-code-key" id="sideKey"></div>
+			<div class="qr-url" id="sideUrl"></div>
+			<button type="button" class="btn btn-soft btn-sm" id="copyLinkBtn" style="margin-top:10px;width:100%"></button>
+		</div>
+
+		<div>
+			<div class="side-sec-head">
+				<span>Questions</span>
+				<button type="button" class="btn btn-primary btn-sm" id="addQBtn"></button>
+			</div>
+			<div class="q-list" id="qList"></div>
+		</div>
+
+		<button type="button" class="btn qa-nav-btn" id="qaInboxBtn">
+			<span id="qaInboxLabel" style="display:inline-flex;align-items:center;gap:8px"></span>
+			<span class="pill pill-rose" id="qaCountBadge">0</span>
+		</button>
+	</aside>
+
+	<div class="stage-col">
+		<header class="toolbar">
+			<span class="pill pill-off" id="connPill"><span class="dot"></span><span id="connText">Connecting</span></span>
+			<span class="pill pill-key" id="topKey"></span>
+			<span class="sp"></span>
+			<button type="button" class="btn btn-sm" id="lockBtn"></button>
+			<button type="button" class="btn btn-sm" id="resultsBtn"></button>
+			<button type="button" class="btn btn-sm btn-soft" id="qaToggleBtn"></button>
+			<button type="button" class="btn btn-sm btn-amber" id="projectBtn"></button>
+			<button type="button" class="btn btn-sm hide-on-project" id="exportBtn"></button>
+			<button type="button" class="btn btn-sm btn-danger hide-on-project" id="clearQBtn"></button>
+		</header>
+
+		<main class="stage-body">
+			<!-- Public Stage View -->
+			<div id="stageView">
+				<div class="stage-header">
+					<div>
+						<div class="stage-type" id="stageType"></div>
+						<h1 id="stagePrompt">Loading session…</h1>
+					</div>
+					<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+						<div class="project-qr">
+							<img id="projQrImg" alt="QR" />
+							<div>
+								<div style="font-size:12px;font-weight:700;color:var(--muted)">Join at</div>
+								<div style="font-family:var(--font-display);font-weight:800;font-size:20px;color:var(--orange)" id="projKey"></div>
+							</div>
+						</div>
+						<div class="stat-row">
+							<div class="stat-box"><b id="onlineCount">0</b><span>Online</span></div>
+							<div class="stat-box"><b id="respCount">0</b><span>Responses</span></div>
+						</div>
+					</div>
+				</div>
+				<div id="stageResults"></div>
+			</div>
+
+			<!-- Private Q&A Inbox (Host Only, never shown publicly) -->
+			<div class="qa-view" id="qaView">
+				<div class="qa-privacy-banner">
+					<div style="display:flex;align-items:center;gap:10px">
+						<span id="qaPrivIcon"></span>
+						<div>
+							<strong style="display:block">Private Q&amp;A Inbox (Presenter Only)</strong>
+							<span style="font-size:13px">These responses are hidden from participants and never shown on the public stage.</span>
+						</div>
+					</div>
+					<div style="display:flex;gap:8px;flex-wrap:wrap">
+						<button type="button" class="btn btn-sm" id="editQaPromptsBtn"></button>
+						<button type="button" class="btn btn-sm btn-primary" id="backStageBtn"></button>
+					</div>
+				</div>
+				<div id="qaList"></div>
+			</div>
+		</main>
+	</div>
+</div>
+
+<!-- Spotlight Overlay -->
+<div class="spot-overlay" id="spotOverlay">
+	<div class="spot-box">
+		<div class="pill pill-amber" id="spotBadge"></div>
+		<div class="spot-t" id="spotText"></div>
+		<button type="button" class="btn btn-primary" id="spotCloseBtn">Close spotlight</button>
+	</div>
+</div>
+
+<!-- Question Editor Modal -->
+<div class="modal-bg" id="qModal">
+	<form class="modal" id="qForm">
+		<div class="modal-head">
+			<h2 id="qModalTitle">Add question</h2>
+			<button type="button" class="btn btn-icon btn-ghost" id="qModalClose"></button>
+		</div>
+		<div class="field">
+			<label>Question type</label>
+			<div class="type-grid" id="typeGrid"></div>
+		</div>
+		<div class="field">
+			<label for="qPromptInput">Question wording</label>
+			<textarea id="qPromptInput" maxlength="220" placeholder="Write your question..." required></textarea>
+		</div>
+		<div id="pollFields" style="display:none">
+			<div class="field">
+				<label>Options (2 to 8)</label>
+				<div id="optInputs"></div>
+				<button type="button" class="btn btn-soft btn-sm" id="addOptBtn" style="align-self:flex-start"></button>
+			</div>
+		</div>
+		<div id="wordFields" style="display:none">
+			<div class="field">
+				<label for="maxWordsInput">Max words per person (1–5)</label>
+				<input id="maxWordsInput" type="number" min="1" max="5" value="3" />
+			</div>
+		</div>
+		<div id="scaleFields" style="display:none">
+			<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+				<div class="field"><label for="scaleMin">Min</label><input id="scaleMin" type="number" min="0" max="1" value="1" /></div>
+				<div class="field"><label for="scaleMax">Max</label><input id="scaleMax" type="number" min="3" max="10" value="5" /></div>
+				<div class="field"><label for="scaleLow">Low label</label><input id="scaleLow" type="text" maxlength="30" placeholder="Not yet" /></div>
+				<div class="field"><label for="scaleHigh">High label</label><input id="scaleHigh" type="text" maxlength="30" placeholder="Ready now" /></div>
+			</div>
+		</div>
+		<div class="msg" id="qFormErr"></div>
+		<div class="modal-foot">
+			<button type="button" class="btn" id="qCancelBtn">Cancel</button>
+			<button type="submit" class="btn btn-primary" id="qSaveBtn">Save question</button>
+		</div>
+	</form>
+</div>
+
+<!-- Q&A Prompts Modal -->
+<div class="modal-bg" id="qaModal">
+	<form class="modal" id="qaPromptForm">
+		<div class="modal-head">
+			<h2>Configure Q&amp;A form questions</h2>
+			<button type="button" class="btn btn-icon btn-ghost" id="qaModalClose"></button>
+		</div>
+		<div class="field">
+			<label for="qaP1">Question 1</label>
+			<textarea id="qaP1" maxlength="220" required></textarea>
+		</div>
+		<div class="field">
+			<label for="qaP2">Question 2</label>
+			<textarea id="qaP2" maxlength="220" required></textarea>
+		</div>
+		<div class="modal-foot">
+			<button type="button" class="btn" id="qaCancelBtn">Cancel</button>
+			<button type="submit" class="btn btn-primary">Save Q&amp;A questions</button>
+		</div>
+	</form>
+</div>
+
+<script src="/static/ui.js"></script>
+<script>
+(() => {
+	const UI = window.SparkUI;
+	const $ = (id) => document.getElementById(id);
+	const code = decodeURIComponent(location.pathname.split("/").pop() || "").toUpperCase();
+	const joinUrl = `${location.origin}/r/${code}`;
+
+	$("logoIcon").innerHTML = UI.icon("spark");
+	$("backRoomsBtn").innerHTML = UI.icon("arrowLeft", "ic-sm") + " Rooms";
+	$("addQBtn").innerHTML = UI.icon("plus", "ic-sm") + " Add";
+	$("qaInboxLabel").innerHTML = UI.icon("inbox", "ic-sm") + " Private Q&amp;A";
+	$("qaPrivIcon").innerHTML = UI.icon("shield", "ic-lg");
+	$("editQaPromptsBtn").innerHTML = UI.icon("settings", "ic-sm") + " Edit Q&amp;A prompts";
+	$("backStageBtn").innerHTML = UI.icon("presentation", "ic-sm") + " Back to stage";
+	$("exportBtn").innerHTML = UI.icon("download", "ic-sm") + " Export CSV";
+	$("clearQBtn").innerHTML = UI.icon("trash", "ic-sm") + " Clear responses";
+	$("copyLinkBtn").innerHTML = UI.icon("copy", "ic-sm") + " Copy participant link";
+	$("spotBadge").innerHTML = UI.icon("starFill", "ic-sm") + " Spotlight";
+	$("qModalClose").innerHTML = UI.icon("x", "ic-sm");
+	$("qaModalClose").innerHTML = UI.icon("x", "ic-sm");
+	$("addOptBtn").innerHTML = UI.icon("plus", "ic-sm") + " Add option";
+
+	$("sideKey").textContent = code;
+	$("topKey").textContent = code;
+	$("projKey").textContent = code;
+	$("sideUrl").textContent = joinUrl.replace(/^https?:\/\//, "");
+	const qrSrc = "https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=0&data=" + encodeURIComponent(joinUrl);
+	$("qrImg").src = qrSrc;
+	$("projQrImg").src = qrSrc;
+
+	let ws, state = null, view = "stage", backoff = 500, seenIds = new Set(), editingId = null, modalType = "open";
+
+	function send(payload) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(payload)); }
+	function setConn(on, text) {
+		$("connPill").className = "pill " + (on ? "pill-live" : "pill-off");
+		$("connText").textContent = text;
+	}
+
+	async function start() {
+		const me = await fetch("/api/me", { credentials: "same-origin" });
+		if (!me.ok) { location.href = "/host"; return; }
+		connect();
+	}
+
+	function connect() {
+		const proto = location.protocol === "https:" ? "wss" : "ws";
+		ws = new WebSocket(`${proto}://${location.host}/ws/${encodeURIComponent(code)}?role=presenter&cid=host`);
+		ws.onopen = () => { backoff = 500; setConn(true, "Live"); };
+		ws.onclose = async () => {
+			setConn(false, "Reconnecting");
+			const r = await fetch("/api/me").catch(() => null);
+			if (r && r.status === 401) { location.href = "/host"; return; }
+			setTimeout(connect, backoff);
+			backoff = Math.min(backoff * 2, 8000);
+		};
+		ws.onerror = () => ws.close();
+		ws.onmessage = (e) => {
+			if (e.data === "pong") return;
+			const m = JSON.parse(e.data);
+			if (m.type === "state") { state = m; render(); }
+			else if (m.type === "error") {
+				if ($("qModal").classList.contains("open")) {
+					$("qFormErr").textContent = m.message;
+					$("qFormErr").className = "msg err";
+				}
+			} else if (m.type === "ok" && (m.action === "addQuestion" || m.action === "updateQuestion")) {
+				closeQModal();
+			}
+		};
+	}
+	setInterval(() => { if (ws && ws.readyState === 1) ws.send("ping"); }, 25000);
+
+	// Toolbar actions
+	$("copyLinkBtn").onclick = async () => {
+		try {
+			await navigator.clipboard.writeText(joinUrl);
+			$("copyLinkBtn").innerHTML = UI.icon("check", "ic-sm") + " Link copied";
+			setTimeout(() => { $("copyLinkBtn").innerHTML = UI.icon("copy", "ic-sm") + " Copy participant link"; }, 1800);
+		} catch { /* ignore */ }
+	};
+	$("lockBtn").onclick = () => state && send({ type: "settings", locked: !state.locked });
+	$("resultsBtn").onclick = () => state && send({ type: "settings", showResults: !state.showResults });
+	$("qaToggleBtn").onclick = () => state && send({ type: "settings", qaOpen: !state.qaOpen });
+	$("projectBtn").onclick = () => {
+		const entering = !document.body.classList.contains("project-mode");
+		document.body.classList.toggle("project-mode", entering);
+		if (entering) {
+			view = "stage";
+			renderViews();
+			document.documentElement.requestFullscreen?.().catch(() => {});
+		} else if (document.fullscreenElement) {
+			document.exitFullscreen?.().catch(() => {});
+		}
+		updateToolbar();
+	};
+	$("exportBtn").onclick = () => { location.href = `/api/rooms/${encodeURIComponent(code)}/export.csv`; };
+	$("clearQBtn").onclick = () => {
+		if (!state?.activeId) return;
+		if (confirm("Clear all responses for the active question?")) send({ type: "clearQuestion", id: state.activeId });
+	};
+	$("qaInboxBtn").onclick = () => { view = view === "qa" ? "stage" : "qa"; renderViews(); };
+	$("backStageBtn").onclick = () => { view = "stage"; renderViews(); };
+	$("spotCloseBtn").onclick = () => send({ type: "spotlight", id: null });
+
+	// Question Modal
+	function buildTypeGrid() {
+		const g = $("typeGrid");
+		g.innerHTML = "";
+		Object.entries(UI.TYPE_META).forEach(([k, v]) => {
+			const b = document.createElement("button");
+			b.type = "button";
+			b.className = "type-card" + (modalType === k ? " sel" : "");
+			b.innerHTML = UI.icon(v.icon, "ic-sm") + `<span>${v.label}</span>`;
+			b.onclick = () => { modalType = k; buildTypeGrid(); syncModalFields(); };
+			g.appendChild(b);
+		});
+	}
+	function syncModalFields() {
+		$("pollFields").style.display = modalType === "poll" ? "block" : "none";
+		$("wordFields").style.display = modalType === "wordcloud" ? "block" : "none";
+		$("scaleFields").style.display = modalType === "scale" ? "block" : "none";
+	}
+	function addOptionRow(val = "") {
+		const row = document.createElement("div");
+		row.className = "opt-edit-row";
+		row.innerHTML = `<input type="text" maxlength="80" placeholder="Option text" /><button type="button" class="btn btn-icon btn-ghost" title="Remove">${UI.icon("x", "ic-sm")}</button>`;
+		row.querySelector("input").value = val;
+		row.querySelector("button").onclick = () => { if ($("optInputs").children.length > 2) row.remove(); };
+		$("optInputs").appendChild(row);
+	}
+	function openQModal(q = null) {
+		editingId = q ? q.id : null;
+		modalType = q ? q.type : "open";
+		$("qModalTitle").textContent = q ? "Edit question" : "Add question";
+		$("qPromptInput").value = q ? q.prompt : "";
+		$("qFormErr").textContent = "";
+		$("optInputs").innerHTML = "";
+		const opts = q?.options?.length ? q.options : ["", ""];
+		opts.forEach((o) => addOptionRow(o));
+		$("maxWordsInput").value = q?.settings?.maxPerPerson ?? 3;
+		$("scaleMin").value = q?.settings?.min ?? 1;
+		$("scaleMax").value = q?.settings?.max ?? 5;
+		$("scaleLow").value = q?.settings?.lowLabel ?? "";
+		$("scaleHigh").value = q?.settings?.highLabel ?? "";
+		buildTypeGrid();
+		syncModalFields();
+		$("qModal").classList.add("open");
+		$("qPromptInput").focus();
+	}
+	function closeQModal() { $("qModal").classList.remove("open"); }
+	$("addQBtn").onclick = () => openQModal(null);
+	$("qModalClose").onclick = closeQModal;
+	$("qCancelBtn").onclick = closeQModal;
+	$("addOptBtn").onclick = () => { if ($("optInputs").children.length < 8) addOptionRow(""); };
+
+	$("qForm").addEventListener("submit", (e) => {
+		e.preventDefault();
+		const question = { type: modalType, prompt: $("qPromptInput").value.trim(), options: [], settings: {} };
+		if (modalType === "poll") {
+			question.options = [...$("optInputs").querySelectorAll("input")].map((i) => i.value.trim()).filter(Boolean);
+		} else if (modalType === "wordcloud") {
+			question.settings = { maxPerPerson: Number($("maxWordsInput").value) || 3 };
+		} else if (modalType === "scale") {
+			question.settings = { min: Number($("scaleMin").value), max: Number($("scaleMax").value), lowLabel: $("scaleLow").value.trim(), highLabel: $("scaleHigh").value.trim() };
+		}
+		if (editingId) send({ type: "updateQuestion", id: editingId, question });
+		else send({ type: "addQuestion", question, activate: true });
+	});
+
+	// Q&A Prompts Modal
+	$("editQaPromptsBtn").onclick = () => {
+		if (!state) return;
+		$("qaP1").value = state.qaPrompts?.[0] || "";
+		$("qaP2").value = state.qaPrompts?.[1] || "";
+		$("qaModal").classList.add("open");
+	};
+	const closeQaModal = () => $("qaModal").classList.remove("open");
+	$("qaModalClose").onclick = closeQaModal;
+	$("qaCancelBtn").onclick = closeQaModal;
+	$("qaPromptForm").addEventListener("submit", (e) => {
+		e.preventDefault();
+		send({ type: "settings", qaPrompt1: $("qaP1").value.trim(), qaPrompt2: $("qaP2").value.trim() });
+		closeQaModal();
+	});
+
+	function updateToolbar() {
+		if (!state) return;
+		$("lockBtn").innerHTML = UI.icon(state.locked ? "lock" : "unlock", "ic-sm") + (state.locked ? " Paused" : " Open");
+		$("lockBtn").className = "btn btn-sm " + (state.locked ? "btn-amber" : "");
+		$("resultsBtn").innerHTML = UI.icon(state.showResults ? "eye" : "eyeOff", "ic-sm") + (state.showResults ? " Results visible" : " Results hidden");
+		$("qaToggleBtn").innerHTML = UI.icon("shield", "ic-sm") + (state.qaOpen ? " Q&amp;A form open" : " Open post-session Q&amp;A");
+		$("qaToggleBtn").className = "btn btn-sm " + (state.qaOpen ? "btn-primary" : "btn-soft");
+		const proj = document.body.classList.contains("project-mode");
+		$("projectBtn").innerHTML = UI.icon(proj ? "x" : "maximize", "ic-sm") + (proj ? " Exit project mode" : " Project mode");
+	}
+
+	function renderViews() {
+		$("stageView").style.display = view === "stage" ? "block" : "none";
+		$("qaView").classList.toggle("show", view === "qa");
+		$("qaInboxBtn").classList.toggle("active", view === "qa");
+	}
+
+	function renderSidebar() {
+		const list = $("qList");
+		list.innerHTML = "";
+		(state.questions || []).forEach((q, idx) => {
+			const meta = UI.TYPE_META[q.type] || UI.TYPE_META.open;
+			const item = document.createElement("div");
+			item.className = "q-item" + (q.id === state.activeId ? " active" : "");
+			item.innerHTML = `
+				<div class="q-item-top">
+					<span style="display:inline-flex;align-items:center;gap:5px">${UI.icon(meta.icon, "ic-sm")} ${meta.label}</span>
+					<span>${q.respondents}</span>
+				</div>
+				<div class="q-item-prompt"></div>
+				<div class="q-item-acts">
+					<button type="button" class="btn btn-icon btn-sm btn-ghost mv-up" title="Move up">${UI.icon("chevronUp", "ic-sm")}</button>
+					<button type="button" class="btn btn-icon btn-sm btn-ghost mv-dn" title="Move down">${UI.icon("chevronDown", "ic-sm")}</button>
+					<button type="button" class="btn btn-icon btn-sm btn-ghost ed" title="Edit">${UI.icon("edit", "ic-sm")}</button>
+					<button type="button" class="btn btn-icon btn-sm btn-ghost dl" title="Delete">${UI.icon("trash", "ic-sm")}</button>
+				</div>`;
+			item.querySelector(".q-item-prompt").textContent = q.prompt;
+			item.onclick = (ev) => {
+				if (ev.target.closest("button")) return;
+				view = "stage";
+				renderViews();
+				send({ type: "activate", id: q.id });
+			};
+			item.querySelector(".mv-up").onclick = () => send({ type: "moveQuestion", id: q.id, dir: -1 });
+			item.querySelector(".mv-dn").onclick = () => send({ type: "moveQuestion", id: q.id, dir: 1 });
+			item.querySelector(".ed").onclick = () => openQModal(q);
+			item.querySelector(".dl").onclick = () => { if (confirm("Delete this question and its responses?")) send({ type: "deleteQuestion", id: q.id }); };
+			list.appendChild(item);
+		});
+		const unread = (state.qa || []).filter((x) => x.status !== "reviewed").length;
+		$("qaCountBadge").textContent = String(unread);
+	}
+
+	function renderStage() {
+		const active = (state.questions || []).find((q) => q.id === state.activeId);
+		const res = state.results;
+		$("onlineCount").textContent = String(state.participants || 0);
+		$("respCount").textContent = String(res?.count || 0);
+		const box = $("stageResults");
+		box.innerHTML = "";
+
+		if (!active) {
+			$("stageType").innerHTML = UI.icon("spark", "ic-sm") + " Ready";
+			$("stagePrompt").textContent = "Select or add a question to begin";
+			box.appendChild(UI.emptyState("plus", "No active question", "Pick a question on the left or create a new one."));
+			return;
+		}
+		const meta = UI.TYPE_META[active.type] || UI.TYPE_META.open;
+		$("stageType").innerHTML = UI.icon(meta.icon, "ic-sm") + ` ${meta.label}`;
+		$("stagePrompt").textContent = active.prompt;
+
+		if (active.type === "open") {
+			const items = (res?.items || []).slice().sort((a, b) => b.votes - a.votes || b.id - a.id);
+			if (!items.length) {
+				box.appendChild(UI.emptyState("message", "Waiting for ideas", `Participants can join with room key ${code} — ideas will appear here live.`));
+			} else {
+				const grid = document.createElement("div");
+				grid.className = "idea-grid";
+				items.forEach((item) => {
+					const card = document.createElement("div");
+					card.className = "idea-card" + (item.hidden ? " is-hidden" : "") + (seenIds.has(item.id) ? " no-anim" : "");
+					seenIds.add(item.id);
+					card.style.setProperty("--card-accent", UI.accent(item.id));
+					const txt = document.createElement("div");
+					txt.className = "idea-text";
+					txt.textContent = item.text;
+					const foot = document.createElement("div");
+					foot.className = "idea-foot";
+					const likes = document.createElement("span");
+					likes.className = "pill pill-rose";
+					likes.innerHTML = UI.icon("heartFill", "ic-sm") + ` ${item.votes}`;
+					const acts = document.createElement("div");
+					acts.className = "card-actions hide-on-project";
+					const mk = (ic, title, fn) => {
+						const b = document.createElement("button");
+						b.type = "button"; b.className = "btn btn-icon btn-sm btn-ghost"; b.title = title; b.innerHTML = UI.icon(ic, "ic-sm"); b.onclick = fn; acts.appendChild(b);
+					};
+					if (!item.hidden) mk("star", "Spotlight", () => send({ type: "spotlight", id: item.id }));
+					mk(item.hidden ? "eye" : "eyeOff", item.hidden ? "Show" : "Hide", () => send({ type: "hideResponse", id: item.id, hidden: !item.hidden }));
+					mk("trash", "Delete", () => { if (confirm("Delete this response?")) send({ type: "deleteResponse", id: item.id }); });
+					foot.append(likes, acts);
+					card.append(txt, foot);
+					grid.appendChild(card);
+				});
+				box.appendChild(grid);
+			}
+		} else if (active.type === "poll") {
+			UI.renderPoll(box, res || { options: active.options, counts: [], count: 0 });
+		} else if (active.type === "wordcloud") {
+			UI.renderWordCloud(box, res || { words: [] }, {
+				onToggleWord: (w) => send({ type: "hideWord", ids: w.ids, hidden: !w.hidden }),
+			});
+		} else if (active.type === "scale") {
+			UI.renderScale(box, res || { min: active.settings?.min ?? 1, max: active.settings?.max ?? 5, dist: [], count: 0 }, active.settings);
+		}
+
+		// Spotlight overlay
+		const sp = state.spotlight && res?.kind === "open" && (res.items || []).find((i) => i.id === state.spotlight);
+		$("spotOverlay").classList.toggle("open", !!sp);
+		if (sp) $("spotText").textContent = sp.text;
+	}
+
+	function renderQa() {
+		const list = $("qaList");
+		list.innerHTML = "";
+		const items = state.qa || [];
+		if (!items.length) {
+			list.appendChild(UI.emptyState("inbox", "No private Q&A submissions yet", state.qaOpen ? "The Q&A form is open on participants' devices." : "Click 'Open post-session Q&A' in the top bar when you finish presenting."));
+			return;
+		}
+		const p1 = state.qaPrompts?.[0] || "Question 1";
+		const p2 = state.qaPrompts?.[1] || "Question 2";
+		items.forEach((entry) => {
+			const card = document.createElement("div");
+			card.className = "qa-entry" + (entry.status === "reviewed" ? " reviewed" : "");
+			card.innerHTML = `
+				<div class="qa-q qa-q1"></div><div class="qa-a qa-a1"></div>
+				<div class="qa-q qa-q2"></div><div class="qa-a qa-a2"></div>
+				<div class="qa-entry-foot">
+					<span>Anonymous · ${new Date(entry.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+					<div style="display:flex;gap:6px">
+						<button type="button" class="btn btn-sm rev-btn">${UI.icon("check", "ic-sm")} ${entry.status === "reviewed" ? "Mark unread" : "Mark reviewed"}</button>
+						<button type="button" class="btn btn-icon btn-sm btn-danger del-btn" title="Delete">${UI.icon("trash", "ic-sm")}</button>
+					</div>
+				</div>`;
+			card.querySelector(".qa-q1").textContent = "1. " + p1;
+			card.querySelector(".qa-a1").textContent = entry.q1 || "—";
+			card.querySelector(".qa-q2").textContent = "2. " + p2;
+			card.querySelector(".qa-a2").textContent = entry.q2 || "—";
+			card.querySelector(".rev-btn").onclick = () => send({ type: "qaStatus", id: entry.id, status: entry.status === "reviewed" ? "new" : "reviewed" });
+			card.querySelector(".del-btn").onclick = () => { if (confirm("Delete this Q&A submission?")) send({ type: "qaDelete", id: entry.id }); };
+			list.appendChild(card);
+		});
+	}
+
+	function render() {
+		document.title = `${state.room?.title || code} — SparkBoard Presenter`;
+		updateToolbar();
+		renderViews();
+		renderSidebar();
+		renderStage();
+		renderQa();
+	}
+
+	start();
+})();
+</script>
+</body>
+</html>

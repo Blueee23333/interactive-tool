@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>SparkBoard — Join a live session</title>
+<link rel="stylesheet" href="/static/app.css" />
+<style>
+	.page { min-height: 100vh; display: flex; flex-direction: column; }
+	.topbar { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px; max-width: 1040px; width: 100%; margin: 0 auto; }
+	.hero { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px 18px 56px; }
+	.join-shell { max-width: 500px; width: 100%; text-align: center; }
+	.eyebrow { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: var(--peach-soft); border: 1.5px solid #F6D2B8; color: var(--orange-dark); font-size: 13px; font-weight: 700; margin-bottom: 18px; }
+	.join-shell h1 { font-size: clamp(32px, 6vw, 44px); line-height: 1.1; margin-bottom: 12px; }
+	.join-shell .lead { color: var(--muted); font-size: 16px; margin: 0 0 28px; }
+	.join-card { text-align: left; padding: 28px; box-shadow: var(--shadow-pop); position: relative; }
+	.key-input { text-transform: uppercase; letter-spacing: 0.14em; font-family: var(--font-display); font-weight: 800; font-size: 22px !important; text-align: center; padding: 16px !important; }
+	.join-card .btn-primary { width: 100%; padding: 14px 20px; font-size: 16px; margin-top: 6px; }
+	.quick-row { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+	.anon-note { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 22px; font-size: 13px; color: var(--muted); }
+	.ribbon { height: 6px; background: linear-gradient(90deg, var(--orange), var(--tangerine), var(--yellow), var(--rose)); border-radius: 20px 20px 0 0; margin: -28px -28px 22px; }
+</style>
+</head>
+<body>
+<div class="page">
+	<header class="topbar">
+		<a class="brand" href="/">
+			<span class="brand-badge" id="logoIcon"></span>
+			<span>SparkBoard</span>
+		</a>
+		<a class="btn btn-sm" href="/host" id="hostLink">Presenter login</a>
+	</header>
+
+	<main class="hero">
+		<div class="join-shell">
+			<div class="eyebrow" id="eyebrow">Live interactive studio</div>
+			<h1>Share ideas live, no sign-in needed.</h1>
+			<p class="lead">Enter the room key from your presenter's screen to join the session anonymously.</p>
+
+			<form class="card join-card" id="joinForm" autocomplete="off">
+				<div class="ribbon"></div>
+				<div class="field">
+					<label for="code">Room key</label>
+					<input id="code" class="key-input" type="text" maxlength="12" placeholder="SKILLS" autofocus required />
+				</div>
+				<button class="btn btn-primary" type="submit" id="joinBtn">Join room</button>
+				<div class="msg" id="err"></div>
+				<div class="quick-row">
+					<span>Default room:</span>
+					<button type="button" class="btn btn-soft btn-sm" id="quickDefault">SKILLS</button>
+				</div>
+			</form>
+
+			<div class="anon-note" id="anonNote">Anonymous by default — no account or name required.</div>
+		</div>
+	</main>
+</div>
+
+<script src="/static/ui.js"></script>
+<script>
+(() => {
+	const UI = window.SparkUI;
+	const $ = (id) => document.getElementById(id);
+	$("logoIcon").innerHTML = UI.icon("spark");
+	$("eyebrow").innerHTML = UI.icon("spark", "ic-sm") + " Live interactive studio";
+	$("hostLink").innerHTML = UI.icon("lock", "ic-sm") + " Presenter login";
+	$("joinBtn").innerHTML = "Join room " + UI.icon("arrowRight", "ic-sm");
+	$("anonNote").innerHTML = UI.icon("shield", "ic-sm") + " Anonymous by default — no account or name required.";
+
+	async function go(raw) {
+		const code = String(raw || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 12);
+		$("err").textContent = "";
+		if (code.length < 2) {
+			$("err").textContent = "Enter a room key first.";
+			$("err").className = "msg err";
+			return;
+		}
+		$("joinBtn").disabled = true;
+		try {
+			const r = await fetch(`/api/rooms/${encodeURIComponent(code)}`);
+			if (r.ok) {
+				location.href = `/r/${encodeURIComponent(code)}`;
+				return;
+			}
+			const data = await r.json().catch(() => ({}));
+			$("err").textContent = data.error || "No room found with that key.";
+			$("err").className = "msg err";
+		} catch {
+			$("err").textContent = "Could not reach server. Please try again.";
+			$("err").className = "msg err";
+		} finally {
+			$("joinBtn").disabled = false;
+		}
+	}
+
+	$("joinForm").addEventListener("submit", (e) => {
+		e.preventDefault();
+		go($("code").value);
+	});
+	$("quickDefault").addEventListener("click", () => go("SKILLS"));
+})();
+</script>
+</body>
+</html>

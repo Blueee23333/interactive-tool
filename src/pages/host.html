@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SparkBoard — Presenter Studio</title>
+<link rel="stylesheet" href="/static/app.css" />
+<style>
+	.shell { max-width: 1020px; margin: 0 auto; padding: 20px 20px 64px; }
+	.topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 28px; flex-wrap: wrap; }
+	.login-wrap { min-height: 75vh; display: none; align-items: center; justify-content: center; }
+	.login-card { max-width: 420px; width: 100%; text-align: center; padding: 32px; box-shadow: var(--shadow-pop); }
+	.login-card .ribbon { height: 6px; background: linear-gradient(90deg, var(--orange), var(--tangerine), var(--yellow), var(--rose)); border-radius: 20px 20px 0 0; margin: -32px -32px 24px; }
+	.login-icon { width: 52px; height: 52px; border-radius: 16px; background: var(--peach-soft); color: var(--orange); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 12px; }
+	.login-card h1 { font-size: 24px; margin-bottom: 6px; }
+	.login-card p { color: var(--muted); font-size: 14px; margin: 0 0 22px; }
+	.login-card .field { text-align: left; }
+
+	#studio { display: none; }
+	.head-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
+	.head-row h1 { font-size: 30px; }
+	.head-row p { margin: 4px 0 0; color: var(--muted); font-size: 15px; }
+
+	.create-card { margin-bottom: 26px; }
+	.create-grid { display: grid; grid-template-columns: 1.4fr 1fr auto; gap: 12px; align-items: end; }
+	.create-grid .field { margin: 0; }
+	@media (max-width: 720px) { .create-grid { grid-template-columns: 1fr; } }
+
+	.room-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+	.room-card { display: flex; flex-direction: column; gap: 14px; border-top: 6px solid var(--orange); }
+	.room-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+	.room-title { font-size: 18px; font-weight: 800; line-height: 1.25; }
+	.room-link { font-size: 13px; color: var(--muted); word-break: break-all; }
+	.room-acts { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 10px; border-top: 1.5px dashed #F1E7DD; }
+	.room-acts .btn-primary { flex: 1; }
+</style>
+</head>
+<body>
+<div class="shell">
+	<header class="topbar">
+		<a class="brand" href="/">
+			<span class="brand-badge" id="logoIcon"></span>
+			<span>SparkBoard</span>
+		</a>
+		<div style="display:flex;gap:8px;align-items:center">
+			<a class="btn btn-sm" href="/" id="joinPageBtn">Join page</a>
+			<button class="btn btn-sm btn-ghost" id="logoutBtn" style="display:none">Sign out</button>
+		</div>
+	</header>
+
+	<section class="login-wrap" id="loginWrap">
+		<form class="card login-card" id="loginForm">
+			<div class="ribbon"></div>
+			<div class="login-icon" id="loginIcon"></div>
+			<h1>Presenter login</h1>
+			<p>Sign in to manage rooms, configure questions, and view private Q&amp;A responses.</p>
+			<div class="field">
+				<label for="pw">Presenter password</label>
+				<input id="pw" type="password" autocomplete="current-password" placeholder="Enter password" required />
+			</div>
+			<button class="btn btn-primary" type="submit" id="loginBtn" style="width:100%">Sign in</button>
+			<div class="msg" id="loginErr"></div>
+		</form>
+	</section>
+
+	<main id="studio">
+		<div class="head-row">
+			<div>
+				<h1>Your rooms</h1>
+				<p>Create rooms with custom keys, configure questions, and launch the live screen.</p>
+			</div>
+		</div>
+
+		<form class="card create-card" id="createForm">
+			<div class="create-grid">
+				<div class="field">
+					<label for="roomTitle">Session title</label>
+					<input id="roomTitle" type="text" maxlength="80" placeholder="e.g. AI Workspace Workshop" required />
+				</div>
+				<div class="field">
+					<label for="roomKey">Custom room key (optional)</label>
+					<input id="roomKey" type="text" maxlength="12" placeholder="Leave blank for random" style="text-transform:uppercase;letter-spacing:0.08em;font-weight:700" />
+				</div>
+				<button class="btn btn-primary" type="submit" id="createBtn"></button>
+			</div>
+			<div class="msg" id="createMsg"></div>
+		</form>
+
+		<div class="room-grid" id="roomGrid"></div>
+	</main>
+</div>
+
+<script src="/static/ui.js"></script>
+<script>
+(() => {
+	const UI = window.SparkUI;
+	const $ = (id) => document.getElementById(id);
+	$("logoIcon").innerHTML = UI.icon("spark");
+	$("loginIcon").innerHTML = UI.icon("lock", "ic-xl");
+	$("joinPageBtn").innerHTML = UI.icon("arrowLeft", "ic-sm") + " Join page";
+	$("logoutBtn").innerHTML = UI.icon("logout", "ic-sm") + " Sign out";
+	$("createBtn").innerHTML = UI.icon("plus", "ic-sm") + " Create room";
+
+	function showLogin() {
+		$("studio").style.display = "none";
+		$("logoutBtn").style.display = "none";
+		$("loginWrap").style.display = "flex";
+		$("pw").focus();
+	}
+	function showStudio() {
+		$("loginWrap").style.display = "none";
+		$("studio").style.display = "block";
+		$("logoutBtn").style.display = "inline-flex";
+		loadRooms();
+	}
+
+	async function check() {
+		const r = await fetch("/api/me", { credentials: "same-origin" });
+		if (r.ok) showStudio(); else showLogin();
+	}
+
+	$("loginForm").addEventListener("submit", async (e) => {
+		e.preventDefault();
+		$("loginErr").textContent = "";
+		$("loginBtn").disabled = true;
+		try {
+			const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: $("pw").value }) });
+			if (r.ok) { $("pw").value = ""; showStudio(); }
+			else {
+				const d = await r.json().catch(() => ({}));
+				$("loginErr").textContent = d.error || "Incorrect password.";
+				$("loginErr").className = "msg err";
+			}
+		} finally {
+			$("loginBtn").disabled = false;
+		}
+	});
+
+	$("logoutBtn").addEventListener("click", async () => {
+		await fetch("/api/logout", { method: "POST" });
+		showLogin();
+	});
+
+	$("createForm").addEventListener("submit", async (e) => {
+		e.preventDefault();
+		$("createMsg").textContent = "";
+		const title = $("roomTitle").value.trim();
+		const code = $("roomKey").value.trim();
+		const r = await fetch("/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, code }) });
+		const d = await r.json().catch(() => ({}));
+		if (r.ok) {
+			$("roomTitle").value = "";
+			$("roomKey").value = "";
+			$("createMsg").textContent = `Room ${d.room.code} created.`;
+			$("createMsg").className = "msg ok";
+			loadRooms();
+		} else {
+			$("createMsg").textContent = d.error || "Could not create room.";
+			$("createMsg").className = "msg err";
+		}
+	});
+
+	async function loadRooms() {
+		const r = await fetch("/api/rooms");
+		if (r.status === 401) return showLogin();
+		const d = await r.json();
+		const grid = $("roomGrid");
+		grid.innerHTML = "";
+		if (!d.rooms?.length) {
+			grid.appendChild(UI.emptyState("presentation", "No rooms yet", "Create your first room above to get started."));
+			return;
+		}
+		d.rooms.forEach((rm, idx) => {
+			const card = document.createElement("div");
+			card.className = "card room-card";
+			card.style.borderTopColor = UI.accent(idx);
+			const link = `${location.origin}/r/${rm.code}`;
+			card.innerHTML = `
+				<div class="room-top">
+					<div class="room-title"></div>
+					<span class="pill pill-key"></span>
+				</div>
+				<div class="room-link"></div>
+				<div class="room-acts">
+					<a class="btn btn-primary btn-sm" href="/host/${encodeURIComponent(rm.code)}">${UI.icon("presentation", "ic-sm")} Open presenter</a>
+					<button type="button" class="btn btn-soft btn-sm copy-btn">${UI.icon("copy", "ic-sm")} Copy link</button>
+					<button type="button" class="btn btn-danger btn-icon btn-sm del-btn" title="Delete room">${UI.icon("trash", "ic-sm")}</button>
+				</div>`;
+			card.querySelector(".room-title").textContent = rm.title;
+			card.querySelector(".pill-key").textContent = rm.code;
+			card.querySelector(".room-link").textContent = link;
+			const copyBtn = card.querySelector(".copy-btn");
+			copyBtn.onclick = async () => {
+				try { await navigator.clipboard.writeText(link); copyBtn.innerHTML = UI.icon("check", "ic-sm") + " Copied"; setTimeout(() => { copyBtn.innerHTML = UI.icon("copy", "ic-sm") + " Copy link"; }, 1800); } catch { /* ignore */ }
+			};
+			card.querySelector(".del-btn").onclick = async () => {
+				if (!confirm(`Delete room "${rm.title}" (${rm.code}) and all its responses?`)) return;
+				await fetch(`/api/rooms/${encodeURIComponent(rm.code)}`, { method: "DELETE" });
+				loadRooms();
+			};
+			grid.appendChild(card);
+		});
+	}
+
+	check();
+})();
+</script>
+</body>
+</html>
