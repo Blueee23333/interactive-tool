@@ -63,6 +63,11 @@
 		</div>
 	</header>
 
+	<div class="banner" id="qaReadyBanner" style="justify-content:space-between;background:var(--peach-soft);border-color:#F2C2A0;color:var(--orange-dark)">
+		<span id="qaReadyText" style="display:inline-flex;align-items:center;gap:8px"></span>
+		<button type="button" class="btn btn-primary btn-sm" id="goToQaBtn"></button>
+	</div>
+
 	<div class="card spot-card" id="spotCard">
 		<div class="spot-lbl" id="spotLbl"></div>
 		<div class="spot-text" id="spotText"></div>
@@ -79,8 +84,12 @@
 		<div class="msg" id="feedback"></div>
 	</div>
 
-	<div class="card qa-card" id="qaCard" style="display:none">
-		<div class="qa-badge" id="qaBadge"></div>
+	<div class="card qa-card" id="qaCard" style="display:none;margin-top:0">
+		<div class="ribbon"></div>
+		<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+			<div class="qa-badge" id="qaBadge" style="margin-bottom:0"></div>
+			<button type="button" class="btn btn-sm" id="backToQBtn"></button>
+		</div>
 		<h2>Post-session Q&amp;A</h2>
 		<p class="qa-sub">Your answers go privately to the presenter and are never shown on the public screen. No name needed.</p>
 		<div class="qa-done" id="qaDone" style="display:none"></div>
@@ -117,6 +126,9 @@
 	$("spotLbl").innerHTML = UI.icon("starFill", "ic-sm") + " Highlighted on screen";
 	$("lockBanner").innerHTML = UI.icon("lock", "ic-sm") + " Responses are paused by the presenter right now.";
 	$("qaBadge").innerHTML = UI.icon("shield", "ic-sm") + " Private to presenter only";
+	$("backToQBtn").innerHTML = UI.icon("arrowLeft", "ic-sm") + " Back to question";
+	$("qaReadyText").innerHTML = UI.icon("shield", "ic-sm") + " Post-session Q&amp;A is open";
+	$("goToQaBtn").innerHTML = "Proceed to Q&amp;A " + UI.icon("arrowRight", "ic-sm");
 	$("qaDone").innerHTML = UI.icon("check", "ic-sm") + " Thank you — your private Q&A response has been received.";
 	$("qaSubmitBtn").innerHTML = UI.icon("send", "ic-sm") + " Send privately";
 
@@ -127,6 +139,9 @@
 	}
 
 	let ws, state = null, backoff = 500, renderedQid = null, seenIds = new Set();
+	let userStep = "auto", prevQaOpen = false;
+	$("backToQBtn").onclick = () => { userStep = "question"; render(); };
+	$("goToQaBtn").onclick = () => { userStep = "qa"; render(); };
 
 	function setConn(on, text) {
 		$("connPill").className = "pill " + (on ? "pill-live" : "pill-off");
@@ -347,20 +362,29 @@
 		}
 		syncInputState();
 
-		// Spotlight
-		const sp = state.spotlight && state.results?.kind === "open" && (state.results.items || []).find((i) => i.id === state.spotlight);
+		// Step transition: when presenter clicks Proceed to Q&A, automatically advance participant to Q&A (with Back option)
+		if (state.qaOpen && !prevQaOpen) userStep = "auto";
+		if (!state.qaOpen) userStep = "auto";
+		prevQaOpen = !!state.qaOpen;
+
+		const showingQa = !!state.qaOpen && userStep !== "question";
+		$("qaCard").style.display = showingQa ? "block" : "none";
+		$("mainCard").style.display = showingQa ? "none" : "block";
+		$("qaReadyBanner").classList.toggle("show", !!state.qaOpen && !showingQa);
+
+		// Spotlight (only when viewing question)
+		const sp = !showingQa && state.spotlight && state.results?.kind === "open" && (state.results.items || []).find((i) => i.id === state.spotlight);
 		$("spotCard").classList.toggle("show", !!sp);
 		if (sp) $("spotText").textContent = sp.text;
 
-		// Private Post-Session Q&A form
-		$("qaCard").style.display = state.qaOpen ? "block" : "none";
 		if (state.qaOpen && Array.isArray(state.qaPrompts)) {
 			$("qaLabel1").textContent = "1. " + state.qaPrompts[0];
 			$("qaLabel2").textContent = "2. " + state.qaPrompts[1];
 			$("qaDone").style.display = state.myQaSubmitted ? "flex" : "none";
 		}
 
-		renderResults();
+		if (showingQa) $("resultsSection").style.display = "none";
+		else renderResults();
 	}
 
 	connect();

@@ -314,7 +314,7 @@
 
 	let ws, state = null, view = "stage", backoff = 500, seenIds = new Set(), editingId = null, modalType = "open";
 	let soundOn = localStorage.getItem("sb_sound") !== "0";
-	let prevQid = null, prevCount = null;
+	let prevQid = null, prevCount = null, prevQaCount = null;
 	document.addEventListener("pointerdown", () => UI.unlockAudio(), { once: true });
 
 	function send(payload) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(payload)); }
@@ -481,8 +481,10 @@
 		$("soundBtn").className = "btn btn-sm " + (soundOn ? "btn-soft" : "");
 		$("lockBtn").innerHTML = UI.icon(state.locked ? "lock" : "unlock", "ic-sm") + (state.locked ? " Paused" : " Open");
 		$("lockBtn").className = "btn btn-sm " + (state.locked ? "btn-amber" : "");
-		$("qaToggleBtn").innerHTML = UI.icon("shield", "ic-sm") + (state.qaOpen ? " Q&amp;A form open" : " Open post-session Q&amp;A");
-		$("qaToggleBtn").className = "btn btn-sm " + (state.qaOpen ? "btn-primary" : "btn-soft");
+		$("qaToggleBtn").innerHTML = state.qaOpen
+			? UI.icon("arrowLeft", "ic-sm") + " Back to question"
+			: "Proceed to Q&amp;A " + UI.icon("arrowRight", "ic-sm");
+		$("qaToggleBtn").className = "btn btn-sm " + (state.qaOpen ? "btn-soft" : "btn-primary");
 		const proj = document.body.classList.contains("project-mode");
 		$("projectBtn").innerHTML = UI.icon(proj ? "x" : "maximize", "ic-sm") + (proj ? " Exit project mode" : " Project mode");
 	}
@@ -532,8 +534,17 @@
 	function renderStage() {
 		const active = (state.questions || []).find((q) => q.id === state.activeId);
 		const res = state.results;
-		const curCount = Number(res?.count || 0);
-		if (prevQid === state.activeId && prevCount !== null && curCount > prevCount) {
+		const qaCount = (state.qa || []).length;
+		const curCount = state.qaOpen ? qaCount : Number(res?.count || 0);
+		if (state.qaOpen) {
+			if (prevQaCount !== null && qaCount > prevQaCount) {
+				if (soundOn) UI.playChime();
+				const rc = $("respCount");
+				rc.classList.remove("count-bump");
+				void rc.offsetWidth;
+				rc.classList.add("count-bump");
+			}
+		} else if (prevQid === state.activeId && prevCount !== null && curCount > prevCount) {
 			if (soundOn) UI.playChime();
 			const rc = $("respCount");
 			rc.classList.remove("count-bump");
@@ -541,12 +552,34 @@
 			rc.classList.add("count-bump");
 		}
 		prevQid = state.activeId;
-		prevCount = curCount;
+		prevCount = Number(res?.count || 0);
+		prevQaCount = qaCount;
 
 		$("onlineCount").textContent = String(state.participants || 0);
 		$("respCount").textContent = String(curCount);
 		const box = $("stageResults");
 		box.innerHTML = "";
+
+		if (state.qaOpen) {
+			$("stageType").innerHTML = UI.icon("shield", "ic-sm") + " Post-session Q&amp;A (Private)";
+			$("stagePrompt").textContent = "Share your questions and feedback privately";
+			const card = document.createElement("div");
+			card.className = "card";
+			card.style.cssText = "text-align:center;padding:44px 32px;max-width:720px;margin:12px auto;border-top:8px solid var(--rose)";
+			card.innerHTML = `
+				<div class="pill pill-rose" style="margin-bottom:14px">${UI.icon("shield", "ic-sm")} Private to presenter — not shown on screen</div>
+				<h2 style="font-size:clamp(22px,2.5vw,32px);margin-bottom:10px">The Q&amp;A form is live on your device</h2>
+				<p style="color:var(--muted);font-size:16px;margin:0 0 22px">Participants can submit their 2 private Q&amp;A answers now, or go back to the question at any time.</p>
+				<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+					<button type="button" class="btn btn-primary hide-on-project" id="stageOpenInboxBtn">${UI.icon("inbox", "ic-sm")} Open Private Q&amp;A Inbox (${qaCount})</button>
+					<button type="button" class="btn" id="stageBackQBtn">${UI.icon("arrowLeft", "ic-sm")} Back to question</button>
+				</div>`;
+			card.querySelector("#stageOpenInboxBtn").onclick = () => { view = "qa"; renderViews(); };
+			card.querySelector("#stageBackQBtn").onclick = () => send({ type: "settings", qaOpen: false });
+			box.appendChild(card);
+			$("spotOverlay").classList.remove("open");
+			return;
+		}
 
 		if (!active) {
 			$("stageType").innerHTML = UI.icon("spark", "ic-sm") + " Ready";
