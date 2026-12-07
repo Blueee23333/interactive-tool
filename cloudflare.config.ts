@@ -3,7 +3,7 @@ import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
 	worker: {
-		name: "interactive-tool",
+		name: "sparkboard",
 		compatibilityDate: "2026-12-03",
 		entrypoint,
 		exports: {
@@ -11,8 +11,8 @@ export default defineConfig({
 			Registry: exports.durableObject({ storage: "sqlite" }),
 		},
 		env: {
-			ROOM: bindings.durableObject({ worker: "interactive-tool", exportName: "Room" }),
-			REGISTRY: bindings.durableObject({ worker: "interactive-tool", exportName: "Registry" }),
+			ROOM: bindings.durableObject({ worker: "sparkboard", exportName: "Room" }),
+			REGISTRY: bindings.durableObject({ worker: "sparkboard", exportName: "Registry" }),
 			PRESENTER_PASSWORD: bindings.secret(),
 		},
 	},
