@@ -156,6 +156,7 @@
 			<button type="button" class="btn btn-sm" id="lockBtn"></button>
 			<button type="button" class="btn btn-sm btn-soft" id="qaToggleBtn"></button>
 			<button type="button" class="btn btn-sm btn-amber" id="projectBtn"></button>
+			<a class="btn btn-sm btn-soft hide-on-project" id="analyticsLink" href="/host/analytics"></a>
 			<button type="button" class="btn btn-sm hide-on-project" id="exportBtn"></button>
 			<button type="button" class="btn btn-sm btn-danger hide-on-project" id="clearQBtn"></button>
 		</header>
@@ -308,6 +309,8 @@
 	$("qaPrivIcon").innerHTML = UI.icon("shield", "ic-lg");
 	$("editQaPromptsBtn").innerHTML = UI.icon("settings", "ic-sm") + " Edit Q&amp;A prompts";
 	$("backStageBtn").innerHTML = UI.icon("presentation", "ic-sm") + " Back to stage";
+	$("analyticsLink").innerHTML = UI.icon("barChart", "ic-sm") + " Analytics";
+	$("analyticsLink").href = `/host/analytics?codes=${encodeURIComponent(code)}`;
 	$("exportBtn").innerHTML = UI.icon("download", "ic-sm") + " Export CSV";
 	$("clearQBtn").innerHTML = UI.icon("trash", "ic-sm") + " Clear responses";
 	$("copyLinkBtn").innerHTML = UI.icon("copy", "ic-sm") + " Copy participant link";

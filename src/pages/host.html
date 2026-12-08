@@ -43,6 +43,7 @@
 			<span>Notes</span>
 		</a>
 		<div style="display:flex;gap:8px;align-items:center">
+			<a class="btn btn-sm btn-soft" href="/host/analytics" id="analyticsBtn" style="display:none">Analytics</a>
 			<a class="btn btn-sm" href="/" id="joinPageBtn">Join page</a>
 			<button class="btn btn-sm btn-ghost" id="logoutBtn" style="display:none">Sign out</button>
 		</div>
@@ -97,6 +98,7 @@
 	const $ = (id) => document.getElementById(id);
 	$("logoIcon").innerHTML = UI.icon("spark");
 	$("loginIcon").innerHTML = UI.icon("lock", "ic-xl");
+	$("analyticsBtn").innerHTML = UI.icon("barChart", "ic-sm") + " Analytics";
 	$("joinPageBtn").innerHTML = UI.icon("arrowLeft", "ic-sm") + " Join page";
 	$("logoutBtn").innerHTML = UI.icon("logout", "ic-sm") + " Sign out";
 	$("createBtn").innerHTML = UI.icon("plus", "ic-sm") + " Create room";
@@ -104,6 +106,7 @@
 	function showLogin() {
 		$("studio").style.display = "none";
 		$("logoutBtn").style.display = "none";
+		$("analyticsBtn").style.display = "none";
 		$("loginWrap").style.display = "flex";
 		$("pw").focus();
 	}
@@ -111,6 +114,7 @@
 		$("loginWrap").style.display = "none";
 		$("studio").style.display = "block";
 		$("logoutBtn").style.display = "inline-flex";
+		$("analyticsBtn").style.display = "inline-flex";
 		loadRooms();
 	}
 

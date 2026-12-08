@@ -3,6 +3,7 @@ import joinHtml from "./pages/join.html?raw";
 import roomHtml from "./pages/room.html?raw";
 import hostHtml from "./pages/host.html?raw";
 import consoleHtml from "./pages/console.html?raw";
+import analyticsHtml from "./pages/analytics.html?raw";
 import appCss from "./pages/app.css.txt?raw";
 import uiJs from "./pages/ui.js.txt?raw";
 
@@ -87,6 +88,7 @@ export default {
 			if (path === "/") return asset(joinHtml, "text/html; charset=utf-8");
 			if (/^\/r\/[A-Za-z0-9-]{1,12}$/.test(path)) return asset(roomHtml, "text/html; charset=utf-8");
 			if (path === "/host") return asset(hostHtml, "text/html; charset=utf-8");
+			if (path === "/host/analytics") return asset(analyticsHtml, "text/html; charset=utf-8");
 			if (/^\/host\/[A-Za-z0-9-]{1,12}$/.test(path)) return asset(consoleHtml, "text/html; charset=utf-8");
 			if (path === "/presenter") return Response.redirect(url.origin + "/host", 302);
 			if (path === "/static/app.css") return asset(appCss, "text/css; charset=utf-8", "public, max-age=60");
@@ -114,6 +116,49 @@ export default {
 			return json({ ok: true }, 200, { "Set-Cookie": `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0` });
 		}
 		if (path === "/api/me") return (await isPresenter(req)) ? json({ ok: true }) : json({ ok: false }, 401);
+
+		// host analytics (single or merged sessions)
+		if (path === "/api/analytics" && method === "GET") {
+			if (!(await isPresenter(req))) return json({ ok: false }, 401);
+			const allRooms = await registry().list();
+			const rawCodes = (url.searchParams.get("codes") || "")
+				.split(",")
+				.map(normalizeCode)
+				.filter(Boolean);
+			const validSet = new Set(allRooms.map((r) => r.code));
+			const targetCodes = rawCodes.length ? rawCodes.filter((c) => validSet.has(c)) : allRooms.map((r) => r.code);
+			const sessions = await Promise.all(targetCodes.map((c) => roomStub(c).snapshot()));
+			return json({ ok: true, rooms: allRooms, sessions });
+		}
+		if (path === "/api/analytics/export.csv" && method === "GET") {
+			if (!(await isPresenter(req))) return json({ ok: false }, 401);
+			const allRooms = await registry().list();
+			const rawCodes = (url.searchParams.get("codes") || "")
+				.split(",")
+				.map(normalizeCode)
+				.filter(Boolean);
+			const validSet = new Set(allRooms.map((r) => r.code));
+			const targetCodes = rawCodes.length ? rawCodes.filter((c) => validSet.has(c)) : allRooms.map((r) => r.code);
+			const sessions = await Promise.all(targetCodes.map((c) => roomStub(c).snapshot()));
+			const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+			const lines = [["room_key", "session_title", "section", "question", "type", "response", "score_useful", "score_confident", "comments", "time"].join(",")];
+			for (const s of sessions) {
+				for (const q of s.questions) {
+					for (const r of q.responses) {
+						if (r.hidden) continue;
+						const val = q.type === "poll" ? (q.options[Number(r.value)] ?? r.value) : r.value;
+						lines.push([esc(s.room.code), esc(s.room.title), "response", esc(q.prompt), q.type, esc(val), "", "", "", new Date(r.at).toISOString()].join(","));
+					}
+				}
+				for (const a of s.qa) {
+					lines.push([esc(s.room.code), esc(s.room.title), "post_qa", esc(s.qaConfig.q1Prompt), "qa_form", esc(a.q1), a.r1 ?? "", a.r2 ?? "", esc(a.q2), new Date(a.created_at).toISOString()].join(","));
+				}
+			}
+			const fname = targetCodes.length === 1 ? `notes-${targetCodes[0]}-analytics.csv` : `notes-merged-analytics.csv`;
+			return new Response(lines.join("\n"), {
+				headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${fname}"` },
+			});
+		}
 
 		// public room lookup
 		let m = path.match(/^\/api\/rooms\/([A-Za-z0-9-]{1,12})$/);
@@ -339,6 +384,27 @@ export class Room extends DurableObject {
 			}
 		}
 		await this.ctx.storage.deleteAll();
+	}
+
+	async snapshot() {
+		const questions = this.questions().map((q) => {
+			const rows = this.sql.exec<ResponseRow>("SELECT id, value, hidden, created_at FROM responses WHERE qid = ? ORDER BY id", q.id).toArray();
+			return {
+				id: q.id,
+				type: q.type,
+				prompt: q.prompt,
+				options: q.options,
+				settings: q.settings,
+				responses: rows.map((r) => ({ id: r.id, value: r.value, hidden: !!r.hidden, at: r.created_at })),
+			};
+		});
+		const qa = this.sql.exec<QaRow>("SELECT id, q1, q2, r1, r2, status, created_at FROM qa_entries ORDER BY id DESC").toArray();
+		return {
+			room: this.roomInfo(),
+			qaConfig: this.qaConfig(),
+			questions,
+			qa,
+		};
 	}
 
 	async exportCsv(): Promise<string> {

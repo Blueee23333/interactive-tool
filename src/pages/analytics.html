@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Notes — Analytics Dashboard</title>
+<link rel="stylesheet" href="/static/app.css" />
+<style>
+	.shell { max-width: 1180px; margin: 0 auto; padding: 20px 22px 72px; }
+	.topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; flex-wrap: wrap; }
+	.top-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+	.head-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+	.head-row h1 { font-size: clamp(24px, 3vw, 32px); }
+	.head-row p { margin: 4px 0 0; color: var(--muted); font-size: 15px; }
+
+	/* Session Picker */
+	.picker-card { margin-bottom: 22px; padding: 18px 20px; }
+	.picker-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+	.picker-head strong { font-family: var(--font-display); font-size: 15px; display: inline-flex; align-items: center; gap: 8px; }
+	.room-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+	.room-chip {
+		display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px; border-radius: 12px;
+		border: 2px solid var(--border); background: var(--surface-alt); font-size: 13px; font-weight: 700;
+		color: var(--ink); transition: all 0.12s ease;
+	}
+	.room-chip:hover { border-color: var(--tangerine); background: var(--peach-soft); }
+	.room-chip.sel { border-color: var(--orange); background: var(--peach-soft); color: var(--orange-dark); box-shadow: 0 2px 0 #F2C2A0; }
+	.room-chip .rk { font-family: var(--font-display); font-size: 11px; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 6px; background: var(--ink); color: #fff; }
+	.room-chip.sel .rk { background: var(--orange); }
+
+	/* KPI Grid */
+	.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 24px; }
+	.kpi { background: var(--surface); border: 2px solid var(--border); border-top: 5px solid var(--orange); border-radius: 16px; padding: 16px 18px; box-shadow: 0 3px 0 var(--border); }
+	.kpi b { display: block; font-family: var(--font-display); font-size: 30px; line-height: 1.1; color: var(--ink); margin-bottom: 4px; }
+	.kpi span { font-size: 13px; font-weight: 600; color: var(--muted); }
+
+	/* Section layout */
+	.sec { margin-bottom: 26px; }
+	.sec-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+	.sec-title h2 { font-size: 20px; display: inline-flex; align-items: center; gap: 8px; }
+	.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+
+	/* Comparison table */
+	.tbl-wrap { overflow-x: auto; }
+	table { width: 100%; border-collapse: collapse; font-size: 14px; }
+	th, td { text-align: left; padding: 11px 14px; border-bottom: 1.5px solid #F1E7DD; }
+	th { font-family: var(--font-display); font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; background: var(--surface-alt); }
+	tr:last-child td { border-bottom: 0; }
+
+	/* Comments & Ideas */
+	.search-box { max-width: 300px; }
+	.comment-list { display: flex; flex-direction: column; gap: 10px; }
+	.comment-item { background: var(--surface); border: 2px solid var(--border); border-left: 5px solid var(--rose); border-radius: 14px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+	.comment-text { font-size: 15px; font-weight: 600; line-height: 1.45; }
+	.other-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1.5px dashed #F1E7DD; }
+
+	.q-group { margin-bottom: 22px; }
+	.q-group-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+	.q-group-head h3 { font-size: 18px; }
+
+	@media print {
+		body { background: #fff; }
+		.topbar, .picker-card, .search-box { display: none !important; }
+		.card, .kpi { box-shadow: none; break-inside: avoid; }
+	}
+</style>
+</head>
+<body>
+<div class="shell">
+	<header class="topbar">
+		<a class="brand" href="/host">
+			<span class="brand-badge" id="logoIcon"></span>
+			<span>Notes</span>
+		</a>
+		<div class="top-acts">
+			<a class="btn btn-sm" href="/host" id="backRoomsBtn"></a>
+			<button type="button" class="btn btn-sm btn-soft" id="exportBtn"></button>
+			<button type="button" class="btn btn-sm" id="printBtn"></button>
+		</div>
+	</header>
+
+	<div class="head-row">
+		<div>
+			<h1>Session Analytics</h1>
+			<p>Review a single session or merge multiple sessions into one combined summary.</p>
+		</div>
+	</div>
+
+	<section class="card picker-card">
+		<div class="picker-head">
+			<strong id="pickerTitle"></strong>
+			<div style="display:flex;gap:6px">
+				<button type="button" class="btn btn-sm btn-soft" id="selAllBtn">Select all</button>
+				<button type="button" class="btn btn-sm btn-ghost" id="selNoneBtn">Clear</button>
+			</div>
+		</div>
+		<div class="room-chips" id="roomChips"></div>
+	</section>
+
+	<div id="dashBody"></div>
+</div>
+
+<script src="/static/ui.js"></script>
+<script>
+(() => {
+	const UI = window.SparkUI;
+	const $ = (id) => document.getElementById(id);
+	$("logoIcon").innerHTML = UI.icon("spark");
+	$("backRoomsBtn").innerHTML = UI.icon("arrowLeft", "ic-sm") + " Rooms";
+	$("exportBtn").innerHTML = UI.icon("download", "ic-sm") + " Export merged CSV";
+	$("printBtn").innerHTML = UI.icon("presentation", "ic-sm") + " Print / PDF";
+	$("pickerTitle").innerHTML = UI.icon("barChart", "ic-sm") + " Select sessions to analyze";
+
+	const urlParams = new URLSearchParams(location.search);
+	const initialCodes = (urlParams.get("codes") || "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+
+	let allRooms = [];
+	let selected = new Set();
+	let sessions = [];
+	let ideaQuery = "";
+
+	async function init() {
+		const me = await fetch("/api/me", { credentials: "same-origin" });
+		if (!me.ok) { location.href = "/host"; return; }
+		const r = await fetch("/api/analytics" + (initialCodes.length ? "?codes=" + encodeURIComponent(initialCodes.join(",")) : ""));
+		if (r.status === 401) { location.href = "/host"; return; }
+		const data = await r.json();
+		allRooms = data.rooms || [];
+		sessions = data.sessions || [];
+		selected = new Set(sessions.map((s) => s.room.code));
+		renderPicker();
+		renderDash();
+	}
+
+	async function reload() {
+		const codes = [...selected];
+		const qs = codes.length ? "?codes=" + encodeURIComponent(codes.join(",")) : "";
+		history.replaceState(null, "", "/host/analytics" + qs);
+		if (!codes.length) {
+			sessions = [];
+			renderDash();
+			return;
+		}
+		const r = await fetch("/api/analytics" + qs);
+		if (r.status === 401) { location.href = "/host"; return; }
+		const data = await r.json();
+		allRooms = data.rooms || [];
+		sessions = data.sessions || [];
+		renderPicker();
+		renderDash();
+	}
+
+	$("selAllBtn").onclick = () => { selected = new Set(allRooms.map((r) => r.code)); renderPicker(); reload(); };
+	$("selNoneBtn").onclick = () => { selected.clear(); renderPicker(); reload(); };
+	$("exportBtn").onclick = () => {
+		const codes = [...selected];
+		if (!codes.length) return;
+		location.href = "/api/analytics/export.csv?codes=" + encodeURIComponent(codes.join(","));
+	};
+	$("printBtn").onclick = () => window.print();
+
+	function renderPicker() {
+		const box = $("roomChips");
+		box.innerHTML = "";
+		if (!allRooms.length) {
+			box.innerHTML = `<span style="color:var(--muted);font-size:14px">No rooms created yet.</span>`;
+			return;
+		}
+		allRooms.forEach((rm) => {
+			const on = selected.has(rm.code);
+			const b = document.createElement("button");
+			b.type = "button";
+			b.className = "room-chip" + (on ? " sel" : "");
+			b.innerHTML = `${on ? UI.icon("check", "ic-sm") : ""}<span class="rk"></span><span class="rt"></span>`;
+			b.querySelector(".rk").textContent = rm.code;
+			b.querySelector(".rt").textContent = rm.title;
+			b.onclick = () => {
+				if (selected.has(rm.code)) selected.delete(rm.code); else selected.add(rm.code);
+				renderPicker();
+				reload();
+			};
+			box.appendChild(b);
+		});
+		$("exportBtn").disabled = selected.size === 0;
+	}
+
+	function avg(nums) {
+		if (!nums.length) return null;
+		return nums.reduce((a, b) => a + b, 0) / nums.length;
+	}
+
+	function renderDash() {
+		const body = $("dashBody");
+		body.innerHTML = "";
+		if (!sessions.length) {
+			body.appendChild(UI.emptyState("barChart", "Select one or more sessions above", "Pick a single room or combine multiple sessions to view merged analytics."));
+			return;
+		}
+
+		// Aggregate metrics
+		let totalResponses = 0;
+		const allQa = [];
+		sessions.forEach((s) => {
+			s.questions.forEach((q) => { totalResponses += q.responses.filter((r) => !r.hidden).length; });
+			s.qa.forEach((a) => allQa.push({ ...a, code: s.room.code, title: s.room.title }));
+		});
+		const r1All = allQa.map((a) => a.r1).filter((v) => v != null);
+		const r2All = allQa.map((a) => a.r2).filter((v) => v != null);
+		const avg1 = avg(r1All);
+		const avg2 = avg(r2All);
+
+		// 1. KPI Row
+		const kpis = document.createElement("div");
+		kpis.className = "kpi-grid";
+		const mkKpi = (val, label, color) => {
+			const d = document.createElement("div");
+			d.className = "kpi";
+			d.style.borderTopColor = color;
+			d.innerHTML = `<b></b><span></span>`;
+			d.querySelector("b").textContent = val;
+			d.querySelector("span").textContent = label;
+			return d;
+		};
+		kpis.append(
+			mkKpi(String(sessions.length), sessions.length === 1 ? "Session selected" : "Sessions merged", "#D04A02"),
+			mkKpi(String(totalResponses), "Total responses", "#EB8C00"),
+			mkKpi(String(allQa.length), "Post-session Q&A replies", "#DB536A"),
+			mkKpi(avg1 != null ? `${avg1.toFixed(1)} / 5` : "—", "Avg. session usefulness", "#FFB600"),
+			mkKpi(avg2 != null ? `${avg2.toFixed(1)} / 5` : "—", "Avg. confidence score", "#E0301E"),
+		);
+		body.appendChild(kpis);
+
+		// 2. Per-Session Comparison Table (when >= 2 sessions)
+		if (sessions.length > 1) {
+			const sec = document.createElement("section");
+			sec.className = "sec card";
+			sec.innerHTML = `<div class="sec-title"><h2>${UI.icon("presentation", "ic-sm")} Session breakdown</h2></div><div class="tbl-wrap"><table><thead><tr><th>Room key</th><th>Session</th><th>Responses</th><th>Q&amp;A</th><th>Usefulness</th><th>Confidence</th></tr></thead><tbody></tbody></table></div>`;
+			const tb = sec.querySelector("tbody");
+			sessions.forEach((s) => {
+				const respN = s.questions.reduce((acc, q) => acc + q.responses.filter((r) => !r.hidden).length, 0);
+				const a1 = avg(s.qa.map((x) => x.r1).filter((v) => v != null));
+				const a2 = avg(s.qa.map((x) => x.r2).filter((v) => v != null));
+				const tr = document.createElement("tr");
+				tr.innerHTML = `<td><span class="pill pill-key"></span></td><td class="t"></td><td>${respN}</td><td>${s.qa.length}</td><td>${a1 != null ? a1.toFixed(1) + " / 5" : "—"}</td><td>${a2 != null ? a2.toFixed(1) + " / 5" : "—"}</td>`;
+				tr.querySelector(".pill-key").textContent = s.room.code;
+				tr.querySelector(".t").textContent = s.room.title;
+				tb.appendChild(tr);
+			});
+			body.appendChild(sec);
+		}
+
+		// 3. Post-Session Q&A Analytics (Topics + Ratings + Comments)
+		const qaSec = document.createElement("section");
+		qaSec.className = "sec";
+		qaSec.innerHTML = `<div class="sec-title"><h2>${UI.icon("inbox", "ic-sm")} Post-session Q&amp;A analysis (${allQa.length})</h2></div>`;
+		if (!allQa.length) {
+			qaSec.appendChild(UI.emptyState("inbox", "No Q&A submissions in selected sessions", "Once participants complete the post-session Q&A form, charts and comments appear here."));
+		} else {
+			// Topic demand counts from Q1
+			const topicCounts = new Map();
+			const otherItems = [];
+			allQa.forEach((a) => {
+				if (!a.q1) return;
+				a.q1.split(",").map((s) => s.trim()).filter(Boolean).forEach((part) => {
+					if (/^Other:/i.test(part)) {
+						topicCounts.set("Other", (topicCounts.get("Other") || 0) + 1);
+						otherItems.push({ text: part.replace(/^Other:\s*/i, ""), code: a.code });
+					} else {
+						topicCounts.set(part, (topicCounts.get(part) || 0) + 1);
+					}
+				});
+			});
+			const sortedTopics = [...topicCounts.entries()].sort((a, b) => b[1] - a[1]);
+			if (sortedTopics.length) {
+				const tCard = document.createElement("div");
+				tCard.className = "card";
+				tCard.style.marginBottom = "16px";
+				tCard.innerHTML = `<h3 style="margin-bottom:14px;font-size:17px">1. Topics participants want to learn more about</h3><div class="t-chart"></div>`;
+				UI.renderPoll(tCard.querySelector(".t-chart"), {
+					options: sortedTopics.map(([k]) => k),
+					counts: sortedTopics.map(([, v]) => v),
+					count: allQa.length,
+				});
+				if (otherItems.length) {
+					const ot = document.createElement("div");
+					ot.className = "other-tags";
+					ot.innerHTML = `<span style="font-size:12px;font-weight:800;color:var(--muted);width:100%">Custom "Other" topics submitted:</span>`;
+					otherItems.forEach((item) => {
+						const p = document.createElement("span");
+						p.className = "pill";
+						p.textContent = `${item.text} (${item.code})`;
+						ot.appendChild(p);
+					});
+					tCard.appendChild(ot);
+				}
+				qaSec.appendChild(tCard);
+			}
+
+			// Rating 1 & Rating 2 distributions
+			const two = document.createElement("div");
+			two.className = "two-col";
+			two.style.marginBottom = "16px";
+			const mkRatingCard = (title, vals, lo, hi) => {
+				const dist = [0, 0, 0, 0, 0];
+				vals.forEach((v) => { if (v >= 1 && v <= 5) dist[v - 1]++; });
+				const c = document.createElement("div");
+				c.className = "card";
+				c.innerHTML = `<h3 style="margin-bottom:14px;font-size:16px"></h3><div class="rc"></div>`;
+				c.querySelector("h3").textContent = title;
+				UI.renderScale(c.querySelector(".rc"), { min: 1, max: 5, dist, count: vals.length, average: avg(vals) }, { lowLabel: lo, highLabel: hi });
+				return c;
+			};
+			const cfg0 = sessions[0]?.qaConfig || {};
+			two.append(
+				mkRatingCard("2. " + (cfg0.r1Prompt || "Session usefulness"), r1All, "Not useful", "Very useful"),
+				mkRatingCard("3. " + (cfg0.r2Prompt || "Confidence trying AI Workspace"), r2All, "Not yet", "Very confident"),
+			);
+			qaSec.appendChild(two);
+
+			// Comments (Q4)
+			const comments = allQa.filter((a) => a.q2 && a.q2.trim());
+			if (comments.length) {
+				const cCard = document.createElement("div");
+				cCard.className = "card";
+				cCard.innerHTML = `<h3 style="margin-bottom:14px;font-size:17px">4. Additional comments (${comments.length})</h3><div class="comment-list"></div>`;
+				const cl = cCard.querySelector(".comment-list");
+				comments.forEach((cm) => {
+					const row = document.createElement("div");
+					row.className = "comment-item";
+					row.innerHTML = `<div class="comment-text"></div><span class="pill pill-key"></span>`;
+					row.querySelector(".comment-text").textContent = cm.q2;
+					row.querySelector(".pill-key").textContent = cm.code;
+					cl.appendChild(row);
+				});
+				qaSec.appendChild(cCard);
+			}
+		}
+		body.appendChild(qaSec);
+
+		// 4. Merged Question Responses (grouped by type + prompt)
+		const groups = new Map();
+		sessions.forEach((s) => {
+			s.questions.forEach((q) => {
+				const key = `${q.type}::${q.prompt.trim().toLowerCase()}`;
+				if (!groups.has(key)) groups.set(key, { type: q.type, prompt: q.prompt, options: q.options, settings: q.settings, entries: [] });
+				const g = groups.get(key);
+				q.responses.filter((r) => !r.hidden).forEach((r) => g.entries.push({ ...r, code: s.room.code }));
+			});
+		});
+
+		const respSec = document.createElement("section");
+		respSec.className = "sec";
+		respSec.innerHTML = `<div class="sec-title"><h2>${UI.icon("message", "ic-sm")} Merged session responses</h2><input type="text" class="search-box" id="ideaSearch" placeholder="Filter ideas by keyword..." /></div><div id="groupsBox"></div>`;
+		body.appendChild(respSec);
+
+		const searchInput = respSec.querySelector("#ideaSearch");
+		searchInput.value = ideaQuery;
+		searchInput.addEventListener("input", () => { ideaQuery = searchInput.value; renderGroups(); });
+
+		function renderGroups() {
+			const gb = respSec.querySelector("#groupsBox");
+			gb.innerHTML = "";
+			const qLower = ideaQuery.trim().toLowerCase();
+			[...groups.values()].forEach((g) => {
+				const wrap = document.createElement("div");
+				wrap.className = "q-group card";
+				const meta = UI.TYPE_META[g.type] || UI.TYPE_META.open;
+				wrap.innerHTML = `<div class="q-group-head"><h3></h3><span class="pill">${UI.icon(meta.icon, "ic-sm")} ${meta.label} · ${g.entries.length}</span></div><div class="g-body"></div>`;
+				wrap.querySelector("h3").textContent = g.prompt;
+				const gbBody = wrap.querySelector(".g-body");
+
+				if (g.type === "open") {
+					const filtered = qLower ? g.entries.filter((e) => e.value.toLowerCase().includes(qLower) || e.code.toLowerCase().includes(qLower)) : g.entries;
+					if (!filtered.length) {
+						gbBody.appendChild(UI.emptyState("message", qLower ? "No matching ideas" : "No ideas yet", qLower ? "Try a different keyword." : "Responses submitted in selected sessions will appear here."));
+					} else {
+						const grid = document.createElement("div");
+						grid.className = "idea-grid";
+						filtered.slice().reverse().forEach((e, idx) => {
+							const card = document.createElement("div");
+							card.className = "idea-card no-anim";
+							card.style.setProperty("--card-accent", UI.accent(idx));
+							card.innerHTML = `<div class="idea-text"></div><div class="idea-foot"><span class="pill pill-key"></span><span style="font-size:12px;color:var(--muted)">${new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></div>`;
+							card.querySelector(".idea-text").textContent = e.value;
+							card.querySelector(".pill-key").textContent = e.code;
+							grid.appendChild(card);
+						});
+						gbBody.appendChild(grid);
+					}
+				} else if (g.type === "poll") {
+					const counts = g.options.map(() => 0);
+					g.entries.forEach((e) => { const i = Number(e.value); if (counts[i] !== undefined) counts[i]++; });
+					UI.renderPoll(gbBody, { options: g.options, counts, count: g.entries.length });
+				} else if (g.type === "wordcloud") {
+					const freq = new Map();
+					g.entries.forEach((e) => {
+						const k = e.value.toLowerCase();
+						const cur = freq.get(k) || { word: e.value, n: 0 };
+						cur.n++;
+						freq.set(k, cur);
+					});
+					UI.renderWordCloud(gbBody, { words: [...freq.values()].sort((a, b) => b.n - a.n) });
+				} else if (g.type === "scale") {
+					const min = Number(g.settings?.min ?? 1);
+					const max = Number(g.settings?.max ?? 5);
+					const dist = Array.from({ length: max - min + 1 }, () => 0);
+					const vals = [];
+					g.entries.forEach((e) => { const v = Number(e.value); if (v >= min && v <= max) { dist[v - min]++; vals.push(v); } });
+					UI.renderScale(gbBody, { min, max, dist, count: vals.length, average: avg(vals) }, g.settings);
+				}
+				gb.appendChild(wrap);
+			});
+		}
+		renderGroups();
+	}
+
+	init();
+})();
+</script>
+</body>
+</html>

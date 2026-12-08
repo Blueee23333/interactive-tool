@@ -34,4 +34,6 @@ it("returns 404 for unknown rooms and protects presenter APIs", async () => {
 	expect((await SELF.fetch("https://example.com/api/me")).status).toBe(401);
 	expect((await SELF.fetch("https://example.com/api/rooms")).status).toBe(401);
 	expect((await SELF.fetch("https://example.com/api/rooms/NOPE99/export.csv")).status).toBe(401);
+	expect((await SELF.fetch("https://example.com/api/analytics")).status).toBe(401);
+	expect((await SELF.fetch("https://example.com/api/analytics/export.csv")).status).toBe(401);
 });

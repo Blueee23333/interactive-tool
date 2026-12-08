@@ -115,7 +115,15 @@ await sleep(200);
 const bobLatest = bob.msgs.filter((m) => m.type === "state").at(-1);
 ok(bobLatest && !("qa" in bobLatest) && !JSON.stringify(bobLatest).includes("internal docs"), "private Q&A NEVER leaks to other participants");
 
-// 10. CSV Export & Cleanup
+// 10. Host-only Analytics API + CSV Export & Cleanup
+ok((await fetch(BASE + "/api/analytics")).status === 401, "/api/analytics requires host login");
+r = await fetch(`${BASE}/api/analytics?codes=${testKey}`, { headers: { Cookie: cookie } });
+const an = await r.json();
+ok(r.status === 200 && an.sessions?.length === 1 && an.sessions[0].qa?.length === 1, "analytics API returns single-session snapshot");
+r = await fetch(`${BASE}/api/analytics/export.csv?codes=${testKey}`, { headers: { Cookie: cookie } });
+const mcsv = await r.text();
+ok(r.status === 200 && mcsv.includes(testKey) && mcsv.includes("Automate weekly status"), "merged analytics CSV export works");
+
 r = await fetch(`${BASE}/api/rooms/${testKey}/export.csv`, { headers: { Cookie: cookie } });
 const csv = await r.text();
 ok(r.status === 200 && csv.includes("Automate weekly status") && csv.includes("internal docs"), "CSV export includes responses and private Q&A");
