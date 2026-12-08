@@ -57,7 +57,7 @@ ok(wsRejected, "presenter websocket rejected without login");
 const pres = await open(`${WSBASE}/ws/${testKey}?role=presenter&cid=pres`, { Cookie: cookie });
 const pInit = await waitFor(pres, (m) => m.type === "state");
 ok(pInit.questions.length === 1 && pInit.questions[0].type === "open" && pInit.questions[0].prompt.includes("daily work"), "new room starts with revised free-text question");
-ok(pInit.qaPrompts.length === 2 && pInit.qaPrompts[0].includes("AI Workspace") && pInit.qaPrompts[1].includes("AI Workspace"), "new room starts with 2 revised Q&A prompts");
+ok(pInit.qaConfig && pInit.qaConfig.q1Options.length >= 4 && pInit.qaConfig.r1Prompt && pInit.qaConfig.r2Prompt, "new room starts with 4-part Q&A config (options + two 1-5 ratings + comments)");
 const qOpenId = pInit.activeId;
 
 const alice = await open(`${WSBASE}/ws/${testKey}?role=participant&cid=alice`);
@@ -106,10 +106,10 @@ ok(/not open/i.test(closedErr.message), "Q&A blocked before presenter opens it")
 
 pres.send(JSON.stringify({ type: "settings", qaOpen: true }));
 await waitFor(alice, (m) => m.type === "state" && m.qaOpen === true);
-alice.send(JSON.stringify({ type: "submitQa", q1: "How to connect internal docs safely?", q2: "More templates please" }));
+alice.send(JSON.stringify({ type: "submitQa", q1Choices: ["Prompting tips and best practices"], q1Other: "How to connect internal docs safely?", r1: 5, r2: 4, q2: "More templates please" }));
 await waitFor(alice, (m) => m.type === "ok" && m.action === "submitQa");
 const presQa = await waitFor(pres, (m) => m.type === "state" && m.qa?.length === 1);
-ok(presQa.qa[0].q1.includes("internal docs") && presQa.qa[0].q2.includes("templates"), "presenter receives private 2-question Q&A");
+ok(presQa.qa[0].q1.includes("Prompting tips") && presQa.qa[0].q1.includes("Other: How to connect internal docs") && presQa.qa[0].r1 === 5 && presQa.qa[0].r2 === 4 && presQa.qa[0].q2.includes("templates"), "presenter receives 4-part private Q&A (options + Other + two 1-5 scores + comments)");
 
 await sleep(200);
 const bobLatest = bob.msgs.filter((m) => m.type === "state").at(-1);

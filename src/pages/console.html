@@ -263,20 +263,32 @@
 <div class="modal-bg" id="qaModal">
 	<form class="modal" id="qaPromptForm">
 		<div class="modal-head">
-			<h2>Configure Q&amp;A form questions</h2>
+			<h2>Configure Q&amp;A form</h2>
 			<button type="button" class="btn btn-icon btn-ghost" id="qaModalClose"></button>
 		</div>
 		<div class="field">
-			<label for="qaP1">Question 1</label>
-			<textarea id="qaP1" maxlength="220" required></textarea>
+			<label for="qaP1">1. Topic selection question</label>
+			<textarea id="qaP1" maxlength="220" style="min-height:66px" required></textarea>
 		</div>
 		<div class="field">
-			<label for="qaP2">Question 2</label>
-			<textarea id="qaP2" maxlength="220" required></textarea>
+			<label for="qaOptsEdit">Question 1 options (one per line — "Other" is added automatically)</label>
+			<textarea id="qaOptsEdit" style="min-height:110px" required></textarea>
+		</div>
+		<div class="field">
+			<label for="qaPR1">2. Rating question (1–5)</label>
+			<input id="qaPR1" type="text" maxlength="220" required />
+		</div>
+		<div class="field">
+			<label for="qaPR2">3. Rating question (1–5)</label>
+			<input id="qaPR2" type="text" maxlength="220" required />
+		</div>
+		<div class="field">
+			<label for="qaP2">4. Additional comments question</label>
+			<textarea id="qaP2" maxlength="220" style="min-height:66px" required></textarea>
 		</div>
 		<div class="modal-foot">
 			<button type="button" class="btn" id="qaCancelBtn">Cancel</button>
-			<button type="submit" class="btn btn-primary">Save Q&amp;A questions</button>
+			<button type="submit" class="btn btn-primary">Save Q&amp;A form</button>
 		</div>
 	</form>
 </div>
@@ -461,9 +473,13 @@
 
 	// Q&A Prompts Modal
 	$("editQaPromptsBtn").onclick = () => {
-		if (!state) return;
-		$("qaP1").value = state.qaPrompts?.[0] || "";
-		$("qaP2").value = state.qaPrompts?.[1] || "";
+		if (!state?.qaConfig) return;
+		const c = state.qaConfig;
+		$("qaP1").value = c.q1Prompt || "";
+		$("qaOptsEdit").value = (c.q1Options || []).join("\n");
+		$("qaPR1").value = c.r1Prompt || "";
+		$("qaPR2").value = c.r2Prompt || "";
+		$("qaP2").value = c.q2Prompt || "";
 		$("qaModal").classList.add("open");
 	};
 	const closeQaModal = () => $("qaModal").classList.remove("open");
@@ -471,7 +487,17 @@
 	$("qaCancelBtn").onclick = closeQaModal;
 	$("qaPromptForm").addEventListener("submit", (e) => {
 		e.preventDefault();
-		send({ type: "settings", qaPrompt1: $("qaP1").value.trim(), qaPrompt2: $("qaP2").value.trim() });
+		const q1Options = $("qaOptsEdit").value.split("\n").map((s) => s.trim()).filter(Boolean);
+		send({
+			type: "settings",
+			qaConfig: {
+				q1Prompt: $("qaP1").value.trim(),
+				q1Options,
+				r1Prompt: $("qaPR1").value.trim(),
+				r2Prompt: $("qaPR2").value.trim(),
+				q2Prompt: $("qaP2").value.trim(),
+			},
+		});
 		closeQaModal();
 	});
 
@@ -569,7 +595,7 @@
 			card.innerHTML = `
 				<div class="pill pill-rose" style="margin-bottom:14px">${UI.icon("shield", "ic-sm")} Private to presenter — not shown on screen</div>
 				<h2 style="font-size:clamp(22px,2.5vw,32px);margin-bottom:10px">The Q&amp;A form is live on your device</h2>
-				<p style="color:var(--muted);font-size:16px;margin:0 0 22px">Participants can submit their 2 private Q&amp;A answers now, or go back to the question at any time.</p>
+				<p style="color:var(--muted);font-size:16px;margin:0 0 22px">Participants can complete the post-session Q&amp;A form now, or go back to the question at any time.</p>
 				<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
 					<button type="button" class="btn btn-primary hide-on-project" id="stageOpenInboxBtn">${UI.icon("inbox", "ic-sm")} Open Private Q&amp;A Inbox (${qaCount})</button>
 					<button type="button" class="btn" id="stageBackQBtn">${UI.icon("arrowLeft", "ic-sm")} Back to question</button>
@@ -647,16 +673,32 @@
 		list.innerHTML = "";
 		const items = state.qa || [];
 		if (!items.length) {
-			list.appendChild(UI.emptyState("inbox", "No private Q&A submissions yet", state.qaOpen ? "The Q&A form is open on participants' devices." : "Click 'Open post-session Q&A' in the top bar when you finish presenting."));
+			list.appendChild(UI.emptyState("inbox", "No private Q&A submissions yet", state.qaOpen ? "The Q&A form is open on participants' devices." : "Click 'Proceed to Q&A' in the top bar when you finish presenting."));
 			return;
 		}
-		const p1 = state.qaPrompts?.[0] || "Question 1";
-		const p2 = state.qaPrompts?.[1] || "Question 2";
+		const c = state.qaConfig || {};
+		const r1Vals = items.map((x) => x.r1).filter((v) => v != null);
+		const r2Vals = items.map((x) => x.r2).filter((v) => v != null);
+		const avg = (arr) => (arr.length ? (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1) + " / 5" : "—");
+		const sum = document.createElement("div");
+		sum.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:18px";
+		sum.innerHTML = `
+			<div class="stat-box" style="text-align:left"><b>${items.length}</b><span>Total submissions</span></div>
+			<div class="stat-box" style="text-align:left"><b>${avg(r1Vals)}</b><span class="s1"></span></div>
+			<div class="stat-box" style="text-align:left"><b>${avg(r2Vals)}</b><span class="s2"></span></div>`;
+		sum.querySelector(".s1").textContent = c.r1Prompt || "Score 1";
+		sum.querySelector(".s2").textContent = c.r2Prompt || "Score 2";
+		list.appendChild(sum);
+
 		items.forEach((entry) => {
 			const card = document.createElement("div");
 			card.className = "qa-entry" + (entry.status === "reviewed" ? " reviewed" : "");
 			card.innerHTML = `
 				<div class="qa-q qa-q1"></div><div class="qa-a qa-a1"></div>
+				<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+					<span class="pill pill-amber qa-s1"></span>
+					<span class="pill pill-amber qa-s2"></span>
+				</div>
 				<div class="qa-q qa-q2"></div><div class="qa-a qa-a2"></div>
 				<div class="qa-entry-foot">
 					<span>Anonymous · ${new Date(entry.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
@@ -665,9 +707,11 @@
 						<button type="button" class="btn btn-icon btn-sm btn-danger del-btn" title="Delete">${UI.icon("trash", "ic-sm")}</button>
 					</div>
 				</div>`;
-			card.querySelector(".qa-q1").textContent = "1. " + p1;
+			card.querySelector(".qa-q1").textContent = "1. " + (c.q1Prompt || "Topics");
 			card.querySelector(".qa-a1").textContent = entry.q1 || "—";
-			card.querySelector(".qa-q2").textContent = "2. " + p2;
+			card.querySelector(".qa-s1").textContent = `2. Usefulness: ${entry.r1 != null ? entry.r1 + " / 5" : "—"}`;
+			card.querySelector(".qa-s2").textContent = `3. Confidence: ${entry.r2 != null ? entry.r2 + " / 5" : "—"}`;
+			card.querySelector(".qa-q2").textContent = "4. " + (c.q2Prompt || "Additional comments");
 			card.querySelector(".qa-a2").textContent = entry.q2 || "—";
 			card.querySelector(".rev-btn").onclick = () => send({ type: "qaStatus", id: entry.id, status: entry.status === "reviewed" ? "new" : "reviewed" });
 			card.querySelector(".del-btn").onclick = () => { if (confirm("Delete this Q&A submission?")) send({ type: "qaDelete", id: entry.id }); };

@@ -44,10 +44,16 @@
 
 	/* Private Q&A Card */
 	.qa-card { margin-top: 24px; border-color: #F2C2A0; background: linear-gradient(180deg, #FFFBF7 0%, #FFFFFF 100%); }
-	.qa-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: var(--rose-soft); color: #B4233C; font-size: 12px; font-weight: 700; margin-bottom: 10px; }
 	.qa-card h2 { font-size: 20px; margin-bottom: 4px; }
-	.qa-card .qa-sub { font-size: 14px; color: var(--muted); margin: 0 0 18px; }
-	.qa-done { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: var(--radius-sm); background: #ECF8F0; border: 1.5px solid #BFE6CC; color: #196F3D; font-weight: 700; font-size: 14px; margin-bottom: 14px; }
+	.qa-done { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: var(--radius-sm); background: #ECF8F0; border: 1.5px solid #BFE6CC; color: #196F3D; font-weight: 700; font-size: 14px; margin-bottom: 16px; }
+	.qa-sec { margin-bottom: 20px; }
+	.qa-sec > label { display: block; font-size: 14px; font-weight: 700; margin-bottom: 10px; color: var(--ink); }
+	.qa-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+	.qa-opt { padding: 9px 14px; border-radius: 12px; border: 2px solid var(--border); background: var(--surface-alt); font-size: 14px; font-weight: 600; color: var(--ink); display: inline-flex; align-items: center; gap: 7px; transition: all 0.12s ease; }
+	.qa-opt:hover { border-color: var(--tangerine); background: var(--peach-soft); }
+	.qa-opt.sel { border-color: var(--orange); background: var(--peach-soft); color: var(--orange-dark); box-shadow: 0 2px 0 #F2C2A0; }
+	.qa-other-wrap { display: none; margin-top: 10px; }
+	.qa-other-wrap.show { display: block; }
 </style>
 </head>
 <body>
@@ -92,9 +98,22 @@
 		</div>
 		<div class="qa-done" id="qaDone" style="display:none"></div>
 		<form id="qaForm">
-			<div class="field">
-				<label for="qa1" id="qaLabel1"></label>
-				<textarea id="qa1" maxlength="600" placeholder="Share what you would like to explore further..."></textarea>
+			<div class="qa-sec">
+				<label id="qaLabel1"></label>
+				<div class="qa-opts" id="qaOpts"></div>
+				<div class="qa-other-wrap" id="qaOtherWrap">
+					<input id="qaOtherInput" type="text" maxlength="240" placeholder="Please specify your topic..." />
+				</div>
+			</div>
+			<div class="qa-sec">
+				<label id="qaLabelR1"></label>
+				<div class="scale-picks" id="qaR1"></div>
+				<div class="scale-labels"><span>Not useful</span><span>Very useful</span></div>
+			</div>
+			<div class="qa-sec">
+				<label id="qaLabelR2"></label>
+				<div class="scale-picks" id="qaR2"></div>
+				<div class="scale-labels"><span>Not yet</span><span>Very confident</span></div>
 			</div>
 			<div class="field">
 				<label for="qa2" id="qaLabel2"></label>
@@ -135,10 +154,55 @@
 		localStorage.setItem("sb_cid", cid);
 	}
 
-	let ws, state = null, backoff = 500, renderedQid = null, seenIds = new Set();
+	let ws, state = null, backoff = 500, renderedQid = null, renderedQaKey = null, seenIds = new Set();
 	let userStep = "auto", prevQaOpen = false;
+	let qaSelected = new Set(), qaOtherOn = false, qaScore1 = null, qaScore2 = null;
 	$("backToQBtn").onclick = () => { userStep = "question"; render(); };
 	$("goToQaBtn").onclick = () => { userStep = "qa"; render(); };
+
+	function buildScoreRow(containerId, getVal, setVal) {
+		const el = $(containerId);
+		el.innerHTML = "";
+		for (let v = 1; v <= 5; v++) {
+			const b = document.createElement("button");
+			b.type = "button";
+			b.className = "scale-pick" + (getVal() === v ? " picked" : "");
+			b.textContent = String(v);
+			b.onclick = () => { setVal(getVal() === v ? null : v); buildScoreRow(containerId, getVal, setVal); };
+			el.appendChild(b);
+		}
+	}
+	function buildQaOptions(options) {
+		const box = $("qaOpts");
+		box.innerHTML = "";
+		(options || []).forEach((opt) => {
+			const b = document.createElement("button");
+			b.type = "button";
+			const on = qaSelected.has(opt);
+			b.className = "qa-opt" + (on ? " sel" : "");
+			b.innerHTML = (on ? UI.icon("check", "ic-sm") : "") + `<span></span>`;
+			b.querySelector("span:last-child").textContent = opt;
+			b.onclick = () => {
+				if (qaSelected.has(opt)) qaSelected.delete(opt); else qaSelected.add(opt);
+				buildQaOptions(options);
+			};
+			box.appendChild(b);
+		});
+		const otherBtn = document.createElement("button");
+		otherBtn.type = "button";
+		otherBtn.className = "qa-opt" + (qaOtherOn ? " sel" : "");
+		otherBtn.innerHTML = (qaOtherOn ? UI.icon("check", "ic-sm") : UI.icon("plus", "ic-sm")) + "<span>Other</span>";
+		otherBtn.onclick = () => {
+			qaOtherOn = !qaOtherOn;
+			$("qaOtherWrap").classList.toggle("show", qaOtherOn);
+			if (qaOtherOn) $("qaOtherInput").focus(); else $("qaOtherInput").value = "";
+			buildQaOptions(options);
+		};
+		box.appendChild(otherBtn);
+		$("qaOtherWrap").classList.toggle("show", qaOtherOn);
+	}
+	buildScoreRow("qaR1", () => qaScore1, (v) => { qaScore1 = v; });
+	buildScoreRow("qaR2", () => qaScore2, (v) => { qaScore2 = v; });
 
 	function setConn(on, text) {
 		$("connPill").className = "pill " + (on ? "pill-live" : "pill-off");
@@ -180,9 +244,16 @@
 					if (inp) { inp.value = ""; const c = $("charCount"); if (c) c.textContent = "0"; }
 					showMsg($("feedback"), msg.qtype === "open" ? "Idea added to the board." : "Response recorded.", true);
 				} else if (msg.action === "submitQa") {
-					$("qa1").value = "";
+					qaSelected.clear();
+					qaOtherOn = false;
+					qaScore1 = null;
+					qaScore2 = null;
+					$("qaOtherInput").value = "";
 					$("qa2").value = "";
-					showMsg($("qaMsg"), "Sent privately to the presenter.", true);
+					buildQaOptions(state?.qaConfig?.q1Options || []);
+					buildScoreRow("qaR1", () => qaScore1, (v) => { qaScore1 = v; });
+					buildScoreRow("qaR2", () => qaScore2, (v) => { qaScore2 = v; });
+					showMsg($("qaMsg"), "Response sent. Thank you.", true);
 				}
 			} else if (msg.type === "error") {
 				showMsg($("feedback"), msg.message, false);
@@ -195,10 +266,13 @@
 
 	$("qaForm").addEventListener("submit", (e) => {
 		e.preventDefault();
-		const q1 = $("qa1").value.trim();
+		const q1Choices = [...qaSelected];
+		const q1Other = qaOtherOn ? $("qaOtherInput").value.trim() : "";
 		const q2 = $("qa2").value.trim();
-		if (!q1 && !q2) return showMsg($("qaMsg"), "Please answer at least one question before sending.", false);
-		send({ type: "submitQa", q1, q2 });
+		if (!q1Choices.length && !q1Other && qaScore1 === null && qaScore2 === null && !q2) {
+			return showMsg($("qaMsg"), "Please answer at least one question before sending.", false);
+		}
+		send({ type: "submitQa", q1Choices, q1Other, r1: qaScore1, r2: qaScore2, q2 });
 	});
 
 	function buildInput(q) {
@@ -374,9 +448,17 @@
 		$("spotCard").classList.toggle("show", !!sp);
 		if (sp) $("spotText").textContent = sp.text;
 
-		if (state.qaOpen && Array.isArray(state.qaPrompts)) {
-			$("qaLabel1").textContent = "1. " + state.qaPrompts[0];
-			$("qaLabel2").textContent = "2. " + state.qaPrompts[1];
+		if (state.qaOpen && state.qaConfig) {
+			const cfg = state.qaConfig;
+			$("qaLabel1").textContent = "1. " + cfg.q1Prompt;
+			$("qaLabelR1").textContent = "2. " + cfg.r1Prompt;
+			$("qaLabelR2").textContent = "3. " + cfg.r2Prompt;
+			$("qaLabel2").textContent = "4. " + cfg.q2Prompt;
+			const qaKey = JSON.stringify(cfg.q1Options);
+			if (renderedQaKey !== qaKey) {
+				renderedQaKey = qaKey;
+				buildQaOptions(cfg.q1Options);
+			}
 			$("qaDone").style.display = state.myQaSubmitted ? "flex" : "none";
 		}
 

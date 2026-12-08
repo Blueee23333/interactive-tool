@@ -10,10 +10,19 @@ const COOKIE = "presenter_token";
 
 export const APP_NAME = "Notes";
 export const DEFAULT_MAIN_QUESTION = "What skills or workflows could we build to make our daily work easier?";
-export const DEFAULT_QA_PROMPTS: [string, string] = [
-	"What topics or details would you like to learn more about regarding AI or AI Workspace?",
-	"Do you have any additional comments, feedback, or suggestions for AI Workspace?",
-];
+export const DEFAULT_QA_CONFIG = {
+	q1Prompt: "What topics or details would you like to learn more about regarding AI or AI Workspace?",
+	q1Options: [
+		"Building custom skills and workflows",
+		"Prompting tips and best practices",
+		"Data privacy and safe usage",
+		"Real-world daily work examples",
+		"Integrating with existing tools",
+	],
+	r1Prompt: "How useful was this session for your daily work?",
+	r2Prompt: "How confident do you feel about trying AI Workspace after today?",
+	q2Prompt: "Do you have any additional comments, feedback, or suggestions for AI Workspace?",
+};
 
 interface Env {
 	ROOM: DurableObjectNamespace<Room>;
@@ -241,6 +250,8 @@ interface QaRow {
 	client_id: string;
 	q1: string;
 	q2: string;
+	r1: number | null;
+	r2: number | null;
 	status: string;
 	created_at: number;
 }
@@ -289,7 +300,9 @@ export class Room extends DurableObject {
 		this.sql.exec(`CREATE TABLE IF NOT EXISTS responses (id INTEGER PRIMARY KEY AUTOINCREMENT, qid INTEGER NOT NULL, client_id TEXT NOT NULL, value TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`);
 		this.sql.exec(`CREATE INDEX IF NOT EXISTS responses_qid ON responses (qid)`);
 		this.sql.exec(`CREATE TABLE IF NOT EXISTS votes (rid INTEGER NOT NULL, client_id TEXT NOT NULL, PRIMARY KEY (rid, client_id))`);
-		this.sql.exec(`CREATE TABLE IF NOT EXISTS qa_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id TEXT NOT NULL, q1 TEXT NOT NULL DEFAULT '', q2 TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new', created_at INTEGER NOT NULL)`);
+		this.sql.exec(`CREATE TABLE IF NOT EXISTS qa_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id TEXT NOT NULL, q1 TEXT NOT NULL DEFAULT '', q2 TEXT NOT NULL DEFAULT '', r1 INTEGER, r2 INTEGER, status TEXT NOT NULL DEFAULT 'new', created_at INTEGER NOT NULL)`);
+		try { this.sql.exec("ALTER TABLE qa_entries ADD COLUMN r1 INTEGER"); } catch { /* already exists */ }
+		try { this.sql.exec("ALTER TABLE qa_entries ADD COLUMN r2 INTEGER"); } catch { /* already exists */ }
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
 	}
 
@@ -308,8 +321,7 @@ export class Room extends DurableObject {
 		this.setMeta("locked", "0");
 		this.setMeta("qaOpen", "0");
 		this.setMeta("showResults", "1");
-		this.setMeta("qaPrompt1", DEFAULT_QA_PROMPTS[0]);
-		this.setMeta("qaPrompt2", DEFAULT_QA_PROMPTS[1]);
+		this.setMeta("qaConfig", JSON.stringify(DEFAULT_QA_CONFIG));
 		this.setMeta("active", "0");
 		const questions = seed ? SEED_QUESTIONS : [{ type: "open" as QType, prompt: DEFAULT_MAIN_QUESTION, options: [], settings: {} }];
 		questions.forEach((q, i) => this.insertQuestion(q, i));
@@ -342,10 +354,10 @@ export class Room extends DurableObject {
 				lines.push(["response", esc(q.prompt), q.type, esc(value), "", votes.get(r.id) || 0, r.hidden ? "hidden" : "visible", new Date(r.created_at).toISOString()].join(","));
 			}
 		}
-		const p1 = this.getMeta("qaPrompt1", DEFAULT_QA_PROMPTS[0]);
-		const p2 = this.getMeta("qaPrompt2", DEFAULT_QA_PROMPTS[1]);
+		const cfg = this.qaConfig();
 		for (const a of this.sql.exec<QaRow>("SELECT * FROM qa_entries ORDER BY id").toArray()) {
-			lines.push(["private_qa", esc(`${p1} | ${p2}`), "qa_form", esc(a.q1), esc(a.q2), "", a.status, new Date(a.created_at).toISOString()].join(","));
+			const extra = [`${cfg.r1Prompt}: ${a.r1 ?? ""}`, `${cfg.r2Prompt}: ${a.r2 ?? ""}`, a.q2 ? `Comments: ${a.q2}` : ""].filter(Boolean).join(" | ");
+			lines.push(["private_qa", esc(cfg.q1Prompt), "qa_form", esc(a.q1), esc(extra), "", a.status, new Date(a.created_at).toISOString()].join(","));
 		}
 		return lines.join("\n");
 	}
@@ -433,8 +445,21 @@ export class Room extends DurableObject {
 	roomInfo() {
 		return { code: this.getMeta("code"), title: this.getMeta("title") };
 	}
-	qaPrompts(): [string, string] {
-		return [this.getMeta("qaPrompt1", DEFAULT_QA_PROMPTS[0]), this.getMeta("qaPrompt2", DEFAULT_QA_PROMPTS[1])];
+	qaConfig() {
+		const raw = this.getMeta("qaConfig", "");
+		if (raw) {
+			try {
+				const parsed = JSON.parse(raw);
+				return {
+					q1Prompt: String(parsed.q1Prompt || DEFAULT_QA_CONFIG.q1Prompt),
+					q1Options: Array.isArray(parsed.q1Options) && parsed.q1Options.length ? parsed.q1Options.map(String) : DEFAULT_QA_CONFIG.q1Options,
+					r1Prompt: String(parsed.r1Prompt || DEFAULT_QA_CONFIG.r1Prompt),
+					r2Prompt: String(parsed.r2Prompt || DEFAULT_QA_CONFIG.r2Prompt),
+					q2Prompt: String(parsed.q2Prompt || DEFAULT_QA_CONFIG.q2Prompt),
+				};
+			} catch { /* fallback */ }
+		}
+		return DEFAULT_QA_CONFIG;
 	}
 	flags() {
 		return {
@@ -457,14 +482,14 @@ export class Room extends DurableObject {
 		const active = activeId ? questions.find((q) => q.id === activeId) : undefined;
 		let results: unknown = null;
 		if (active) results = stripPrivate(this.results(active, true) as Record<string, unknown>);
-		const qa = this.sql.exec<QaRow>("SELECT id, q1, q2, status, created_at FROM qa_entries ORDER BY id DESC").toArray();
+		const qa = this.sql.exec<QaRow>("SELECT id, q1, q2, r1, r2, status, created_at FROM qa_entries ORDER BY id DESC").toArray();
 		return {
 			type: "state",
 			role: "presenter",
 			appName: APP_NAME,
 			room: this.roomInfo(),
 			...this.flags(),
-			qaPrompts: this.qaPrompts(),
+			qaConfig: this.qaConfig(),
 			participants: this.participantCount(exclude),
 			activeId: active ? active.id : null,
 			questions: questions.map((q) => ({ ...q, respondents: counts.get(q.id) || 0 })),
@@ -484,7 +509,7 @@ export class Room extends DurableObject {
 			total: questions.length,
 			results: active ? (this.results(active, false) as Record<string, unknown>) : null,
 			flags: this.flags(),
-			qaPrompts: this.qaPrompts(),
+			qaConfig: this.qaConfig(),
 			participants: this.participantCount(exclude),
 			room: this.roomInfo(),
 		};
@@ -515,7 +540,7 @@ export class Room extends DurableObject {
 			appName: APP_NAME,
 			room: base.room,
 			...flags,
-			qaPrompts: base.qaPrompts,
+			qaConfig: base.qaConfig,
 			participants: base.participants,
 			question: active ? { id: active.id, type: active.type, prompt: active.prompt, options: active.options, settings: active.settings, index: base.index, total: base.total } : null,
 			results: shared,
@@ -636,11 +661,22 @@ export class Room extends DurableObject {
 
 		if (type === "submitQa") {
 			if (!this.flags().qaOpen) return err("The Q&A form is not open yet.");
-			const q1 = String(msg.q1 || "").trim().replace(/\s+/g, " ").slice(0, 600);
+			const choices = Array.isArray(msg.q1Choices) ? msg.q1Choices.map((c) => String(c || "").trim().slice(0, 120)).filter(Boolean).slice(0, 10) : [];
+			const other = String(msg.q1Other || "").trim().replace(/\s+/g, " ").slice(0, 240);
+			const parts = [...choices];
+			if (other) parts.push(`Other: ${other}`);
+			const q1 = parts.length ? parts.join(", ") : String(msg.q1 || "").trim().replace(/\s+/g, " ").slice(0, 600);
 			const q2 = String(msg.q2 || "").trim().replace(/\s+/g, " ").slice(0, 600);
-			if (!q1 && !q2) return err("Please answer at least one of the two questions before submitting.");
+			const parseScore = (v: unknown) => {
+				if (v === null || v === undefined || v === "") return null;
+				const n = Math.round(Number(v));
+				return n >= 1 && n <= 5 ? n : null;
+			};
+			const r1 = parseScore(msg.r1);
+			const r2 = parseScore(msg.r2);
+			if (!q1 && !q2 && r1 === null && r2 === null) return err("Please answer at least one question before sending.");
 			if (this.tooFast("qa:" + att.cid, 2500)) return err("Please wait a moment before sending another response.");
-			this.sql.exec("INSERT INTO qa_entries (client_id, q1, q2, created_at) VALUES (?, ?, ?, ?)", att.cid, q1, q2, Date.now());
+			this.sql.exec("INSERT INTO qa_entries (client_id, q1, q2, r1, r2, created_at) VALUES (?, ?, ?, ?, ?, ?)", att.cid, q1, q2, r1, r2, Date.now());
 			this.reply(ws, { type: "ok", action: "submitQa" });
 			return this.broadcast();
 		}
@@ -707,8 +743,21 @@ export class Room extends DurableObject {
 					this.setMeta("title", title);
 					await E.REGISTRY.get(E.REGISTRY.idFromName("global")).rename(this.getMeta("code"), title);
 				}
-				if (typeof msg.qaPrompt1 === "string" && msg.qaPrompt1.trim()) this.setMeta("qaPrompt1", msg.qaPrompt1.trim().slice(0, 220));
-				if (typeof msg.qaPrompt2 === "string" && msg.qaPrompt2.trim()) this.setMeta("qaPrompt2", msg.qaPrompt2.trim().slice(0, 220));
+				if (msg.qaConfig && typeof msg.qaConfig === "object") {
+					const c = msg.qaConfig as Record<string, unknown>;
+					const prev = this.qaConfig();
+					const next = {
+						q1Prompt: String(c.q1Prompt || prev.q1Prompt).trim().slice(0, 220) || prev.q1Prompt,
+						q1Options: Array.isArray(c.q1Options)
+							? c.q1Options.map((o) => String(o || "").trim().slice(0, 100)).filter(Boolean).slice(0, 8)
+							: prev.q1Options,
+						r1Prompt: String(c.r1Prompt || prev.r1Prompt).trim().slice(0, 220) || prev.r1Prompt,
+						r2Prompt: String(c.r2Prompt || prev.r2Prompt).trim().slice(0, 220) || prev.r2Prompt,
+						q2Prompt: String(c.q2Prompt || prev.q2Prompt).trim().slice(0, 220) || prev.q2Prompt,
+					};
+					if (!next.q1Options.length) next.q1Options = DEFAULT_QA_CONFIG.q1Options;
+					this.setMeta("qaConfig", JSON.stringify(next));
+				}
 				for (const k of ["locked", "qaOpen", "showResults"]) if (typeof msg[k] === "boolean") this.setMeta(k, msg[k] ? "1" : "0");
 				break;
 			}
