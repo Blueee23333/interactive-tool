@@ -93,16 +93,22 @@ window.SparkUI = (() => {
 		}
 		const box = document.createElement("div");
 		box.className = "cloud-box";
-		const maxN = Math.max(...words.map((w) => w.n), 1);
-		words.forEach((w, i) => {
-			const ratio = w.n / maxN;
-			const size = Math.round(16 + ratio * 28);
+		// Interleave sorted words so the largest duplicated words sit prominently near the center
+		const ordered = [];
+		words.forEach((w, idx) => (idx % 2 === 0 ? ordered.push(w) : ordered.unshift(w)));
+		const seenWords = opts.seenWords || null;
+		ordered.forEach((w, i) => {
+			// Single mention = 18px; each duplicate visibly scales the word larger (30px, 40px, 49px ... up to 76px)
+			const size = Math.round(Math.min(76, 18 + Math.pow(Math.max(0, w.n - 1), 0.85) * 12.5));
+			const key = `${w.word.toLowerCase()}:${w.n}`;
+			const isNewOrGrew = seenWords ? !seenWords.has(key) : false;
+			if (seenWords) seenWords.add(key);
 			const el = document.createElement("button");
 			el.type = "button";
-			el.className = "cloud-word" + (w.hidden ? " is-hidden" : "");
+			el.className = "cloud-word" + (w.n > 1 ? " is-dup" : "") + (w.hidden ? " is-hidden" : "") + (seenWords && !isNewOrGrew ? " no-anim" : "");
 			el.style.fontSize = `${size}px`;
 			el.style.color = accent(i);
-			el.style.borderColor = `${accent(i)}33`;
+			el.style.borderColor = w.n > 1 ? accent(i) : `${accent(i)}33`;
 			el.textContent = w.word;
 			const cnt = document.createElement("span");
 			cnt.className = "cnt";

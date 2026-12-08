@@ -327,7 +327,7 @@
 	$("qrImg").src = qrSrc;
 	$("projQrImg").src = qrSrc;
 
-	let ws, state = null, view = "stage", backoff = 500, seenIds = new Set(), editingId = null, modalType = "open";
+	let ws, state = null, view = "stage", backoff = 500, seenIds = new Set(), seenWords = new Set(), editingId = null, modalType = "open";
 	let soundOn = localStorage.getItem("sb_sound") !== "0";
 	let prevQid = null, prevCount = null, prevQaCount = null;
 	document.addEventListener("pointerdown", () => UI.unlockAudio(), { once: true });
@@ -565,21 +565,25 @@
 		const res = state.results;
 		const qaCount = (state.qa || []).length;
 		const curCount = state.qaOpen ? qaCount : Number(res?.count || 0);
+		function pulseCounter() {
+			const rc = $("respCount");
+			const boxEl = rc.closest(".stat-box");
+			rc.classList.remove("count-bump");
+			if (boxEl) boxEl.classList.remove("stat-ring");
+			void rc.offsetWidth;
+			rc.classList.add("count-bump");
+			if (boxEl) boxEl.classList.add("stat-ring");
+		}
 		if (state.qaOpen) {
 			if (prevQaCount !== null && qaCount > prevQaCount) {
 				if (soundOn) UI.playChime();
-				const rc = $("respCount");
-				rc.classList.remove("count-bump");
-				void rc.offsetWidth;
-				rc.classList.add("count-bump");
+				pulseCounter();
 			}
 		} else if (prevQid === state.activeId && prevCount !== null && curCount > prevCount) {
 			if (soundOn) UI.playChime();
-			const rc = $("respCount");
-			rc.classList.remove("count-bump");
-			void rc.offsetWidth;
-			rc.classList.add("count-bump");
+			pulseCounter();
 		}
+		if (prevQid !== state.activeId) { seenIds.clear(); seenWords.clear(); }
 		prevQid = state.activeId;
 		prevCount = Number(res?.count || 0);
 		prevQaCount = qaCount;
@@ -659,6 +663,7 @@
 			UI.renderPoll(box, res || { options: active.options, counts: [], count: 0 });
 		} else if (active.type === "wordcloud") {
 			UI.renderWordCloud(box, res || { words: [] }, {
+				seenWords,
 				onToggleWord: (w) => send({ type: "hideWord", ids: w.ids, hidden: !w.hidden }),
 			});
 		} else if (active.type === "scale") {
