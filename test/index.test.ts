@@ -1,11 +1,11 @@
 import { SELF } from "cloudflare:test";
 import { expect, it } from "vite-plus/test";
 
-it("serves the SparkBoard join page and assets", async () => {
+it("serves the Notes join page and assets", async () => {
 	const res = await SELF.fetch("https://example.com/");
 	expect(res.status).toBe(200);
 	const body = await res.text();
-	expect(body).toContain("SparkBoard");
+	expect(body).toContain("Notes");
 	expect(body).toContain("Room key");
 
 	const css = await SELF.fetch("https://example.com/static/app.css");

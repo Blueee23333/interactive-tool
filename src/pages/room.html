@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>SparkBoard — Live session</title>
+<title>Notes — Live session</title>
 <link rel="stylesheet" href="/static/app.css" />
 <style>
 	.wrap { max-width: 720px; margin: 0 auto; padding: 16px 16px 64px; }
@@ -55,7 +55,7 @@
 	<header class="topbar">
 		<a class="brand" href="/">
 			<span class="brand-badge" id="logoIcon"></span>
-			<span>SparkBoard</span>
+			<span>Notes</span>
 		</a>
 		<div class="top-meta">
 			<span class="pill pill-key" id="roomKeyPill"></span>
@@ -340,7 +340,7 @@
 	}
 
 	function render() {
-		document.title = `${state.room?.title || code} — SparkBoard`;
+		document.title = `${state.room?.title || code} — Notes`;
 		const q = state.question;
 		if (q) {
 			const meta = UI.TYPE_META[q.type] || UI.TYPE_META.open;

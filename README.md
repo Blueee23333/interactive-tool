@@ -1,4 +1,4 @@
-# SparkBoard
+# Notes
 
 An interactive live workshop and brainstorming app built on **Cloudflare Workers + Durable Objects** (WebSockets with hibernation and SQLite persistence).
 

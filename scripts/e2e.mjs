@@ -33,7 +33,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // 1. Pages & public lookup
 let r = await fetch(BASE + "/");
-ok(r.status === 200 && (await r.text()).includes("SparkBoard"), "join page loads with SparkBoard branding");
+ok(r.status === 200 && (await r.text()).includes("Notes"), "join page loads with Notes branding");
 r = await fetch(BASE + "/api/rooms/SKILLS");
 ok(r.status === 200, "default SKILLS room exists");
 

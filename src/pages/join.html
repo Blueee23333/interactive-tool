@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>SparkBoard — Join a live session</title>
+<title>Notes — Join a live session</title>
 <link rel="stylesheet" href="/static/app.css" />
 <style>
 	.page { min-height: 100vh; display: flex; flex-direction: column; }
@@ -26,14 +26,14 @@
 	<header class="topbar">
 		<a class="brand" href="/">
 			<span class="brand-badge" id="logoIcon"></span>
-			<span>SparkBoard</span>
+			<span>Notes</span>
 		</a>
 		<a class="btn btn-sm" href="/host" id="hostLink">Presenter login</a>
 	</header>
 
 	<main class="hero">
 		<div class="join-shell">
-			<div class="eyebrow" id="eyebrow">Live interactive studio</div>
+			<div class="eyebrow" id="eyebrow">Live workshop notes</div>
 			<h1>Share ideas live, no sign-in needed.</h1>
 			<p class="lead">Enter the room key from your presenter's screen to join the session anonymously.</p>
 
@@ -62,7 +62,7 @@
 	const UI = window.SparkUI;
 	const $ = (id) => document.getElementById(id);
 	$("logoIcon").innerHTML = UI.icon("spark");
-	$("eyebrow").innerHTML = UI.icon("spark", "ic-sm") + " Live interactive studio";
+	$("eyebrow").innerHTML = UI.icon("spark", "ic-sm") + " Live workshop notes";
 	$("hostLink").innerHTML = UI.icon("lock", "ic-sm") + " Presenter login";
 	$("joinBtn").innerHTML = "Join room " + UI.icon("arrowRight", "ic-sm");
 	$("anonNote").innerHTML = UI.icon("shield", "ic-sm") + " Anonymous by default — no account or name required.";

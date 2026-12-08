@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>SparkBoard — Presenter Console</title>
+<title>Notes — Presenter Console</title>
 <link rel="stylesheet" href="/static/app.css" />
 <style>
 	html, body { height: 100%; }
@@ -121,7 +121,7 @@
 		<div class="side-top">
 			<a class="brand" href="/host" title="All rooms">
 				<span class="brand-badge" id="logoIcon"></span>
-				<span>SparkBoard</span>
+				<span>Notes</span>
 			</a>
 			<a class="btn btn-sm btn-ghost" href="/host" id="backRoomsBtn">Rooms</a>
 		</div>
@@ -676,7 +676,7 @@
 	}
 
 	function render() {
-		document.title = `${state.room?.title || code} — SparkBoard Presenter`;
+		document.title = `${state.room?.title || code} — Notes Presenter`;
 		updateToolbar();
 		renderViews();
 		renderSidebar();

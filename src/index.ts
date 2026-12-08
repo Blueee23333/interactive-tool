@@ -8,7 +8,7 @@ import uiJs from "./pages/ui.js.txt?raw";
 
 const COOKIE = "presenter_token";
 
-export const APP_NAME = "SparkBoard";
+export const APP_NAME = "Notes";
 export const DEFAULT_MAIN_QUESTION = "What skills or workflows could we build to make our daily work easier?";
 export const DEFAULT_QA_PROMPTS: [string, string] = [
 	"What topics or details would you like to learn more about regarding AI or AI Workspace?",
@@ -146,7 +146,7 @@ export default {
 			const code = normalizeCode(m[1]);
 			const csv = await roomStub(code).exportCsv();
 			return new Response(csv, {
-				headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="sparkboard-${code}.csv"` },
+				headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="notes-${code}.csv"` },
 			});
 		}
 
