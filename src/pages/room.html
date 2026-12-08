@@ -90,8 +90,7 @@
 			<div class="qa-badge" id="qaBadge" style="margin-bottom:0"></div>
 			<button type="button" class="btn btn-sm" id="backToQBtn"></button>
 		</div>
-		<h2>Post-session Q&amp;A</h2>
-		<p class="qa-sub">Your answers go privately to the presenter and are never shown on the public screen. No name needed.</p>
+		<h2 style="margin-bottom:16px">Post-session Q&amp;A</h2>
 		<div class="qa-done" id="qaDone" style="display:none"></div>
 		<form id="qaForm">
 			<div class="field">
@@ -130,7 +129,7 @@
 	$("qaReadyText").innerHTML = UI.icon("shield", "ic-sm") + " Post-session Q&amp;A is open";
 	$("goToQaBtn").innerHTML = "Proceed to Q&amp;A " + UI.icon("arrowRight", "ic-sm");
 	$("qaDone").innerHTML = UI.icon("check", "ic-sm") + " Thank you — your private Q&A response has been received.";
-	$("qaSubmitBtn").innerHTML = UI.icon("send", "ic-sm") + " Send privately";
+	$("qaSubmitBtn").innerHTML = UI.icon("send", "ic-sm") + " Send";
 
 	let cid = localStorage.getItem("sb_cid");
 	if (!cid) {
