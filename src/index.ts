@@ -183,26 +183,14 @@ export class Registry extends DurableObject {
 		this.sql.exec("CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL)");
 		this.sql.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)");
 	}
-	async ensureSeed() {
-		const seeded = this.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'seeded'").toArray();
-		if (seeded.length) return;
-		this.sql.exec("INSERT INTO meta (key, value) VALUES ('seeded', '1') ON CONFLICT(key) DO NOTHING");
-		const code = "SKILLS";
-		const title = "AI Workspace Brainstorm";
-		this.sql.exec("INSERT OR IGNORE INTO rooms (code, title, created_at) VALUES (?, ?, ?)", code, title, Date.now());
-		await E.ROOM.get(E.ROOM.idFromName("room:" + code)).init(code, title, true);
-	}
 	async list(): Promise<RoomInfo[]> {
-		await this.ensureSeed();
 		return this.sql.exec<RoomInfo>("SELECT code, title, created_at FROM rooms ORDER BY created_at DESC").toArray();
 	}
 	async get(code: string): Promise<RoomInfo | null> {
-		await this.ensureSeed();
 		const rows = this.sql.exec<RoomInfo>("SELECT code, title, created_at FROM rooms WHERE code = ?", code).toArray();
 		return rows[0] || null;
 	}
 	async create(code: string, title: string): Promise<RoomInfo | null> {
-		await this.ensureSeed();
 		if (this.sql.exec("SELECT 1 FROM rooms WHERE code = ?", code).toArray().length) return null;
 		const room = { code, title, created_at: Date.now() };
 		this.sql.exec("INSERT INTO rooms (code, title, created_at) VALUES (?, ?, ?)", code, title, room.created_at);

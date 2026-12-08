@@ -27,14 +27,11 @@ it("serves the host login page and redirects /presenter to /host", async () => {
 	expect(redir.headers.get("location")).toContain("/host");
 });
 
-it("seeds the SKILLS room publicly and protects presenter APIs", async () => {
-	const room = await SELF.fetch("https://example.com/api/rooms/SKILLS");
-	expect(room.status).toBe(200);
-	const data = (await room.json()) as { ok: boolean; room: { code: string } };
-	expect(data.ok).toBe(true);
-	expect(data.room.code).toBe("SKILLS");
+it("returns 404 for unknown rooms and protects presenter APIs", async () => {
+	const room = await SELF.fetch("https://example.com/api/rooms/NOPE99");
+	expect(room.status).toBe(404);
 
 	expect((await SELF.fetch("https://example.com/api/me")).status).toBe(401);
 	expect((await SELF.fetch("https://example.com/api/rooms")).status).toBe(401);
-	expect((await SELF.fetch("https://example.com/api/rooms/SKILLS/export.csv")).status).toBe(401);
+	expect((await SELF.fetch("https://example.com/api/rooms/NOPE99/export.csv")).status).toBe(401);
 });

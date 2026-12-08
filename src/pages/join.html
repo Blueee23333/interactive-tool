@@ -41,14 +41,10 @@
 				<div class="ribbon"></div>
 				<div class="field">
 					<label for="code">Room key</label>
-					<input id="code" class="key-input" type="text" maxlength="12" placeholder="SKILLS" autofocus required />
+					<input id="code" class="key-input" type="text" maxlength="12" placeholder="ROOM KEY" autofocus required />
 				</div>
 				<button class="btn btn-primary" type="submit" id="joinBtn">Join room</button>
 				<div class="msg" id="err"></div>
-				<div class="quick-row">
-					<span>Default room:</span>
-					<button type="button" class="btn btn-soft btn-sm" id="quickDefault">SKILLS</button>
-				</div>
 			</form>
 
 			<div class="anon-note" id="anonNote">Anonymous by default — no account or name required.</div>
@@ -97,7 +93,6 @@
 		e.preventDefault();
 		go($("code").value);
 	});
-	$("quickDefault").addEventListener("click", () => go("SKILLS"));
 })();
 </script>
 </body>

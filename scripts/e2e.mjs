@@ -31,37 +31,33 @@ const waitFor = (ws, pred, ms = 6000) => new Promise((res, rej) => {
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// 1. Pages & public lookup
+// 1. Pages & no default room
 let r = await fetch(BASE + "/");
 ok(r.status === 200 && (await r.text()).includes("Notes"), "join page loads with Notes branding");
 r = await fetch(BASE + "/api/rooms/SKILLS");
-ok(r.status === 200, "default SKILLS room exists");
+ok(r.status === 404, "no default SKILLS room exists");
 
 // 2. Auth guards
 ok((await fetch(BASE + "/api/me")).status === 401, "/api/me requires login");
 ok((await fetch(BASE + "/api/rooms")).status === 401, "/api/rooms requires login");
-let wsRejected = false;
-try { const w = await open(`${WSBASE}/ws/SKILLS?role=presenter&cid=x`); w.close(); } catch { wsRejected = true; }
-ok(wsRejected, "presenter websocket rejected without login");
 
 r = await fetch(BASE + "/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: PW }) });
 const cookie = (r.headers.get("set-cookie") || "").split(";")[0];
 ok(r.status === 200 && cookie.startsWith("presenter_token="), "presenter login succeeds");
 
-// 3. Verify SKILLS room has revised main question + 2 revised Q&A prompts
-const skillsPres = await open(`${WSBASE}/ws/SKILLS?role=presenter&cid=pres-skills`, { Cookie: cookie });
-const skillsState = await waitFor(skillsPres, (m) => m.type === "state");
-ok(skillsState.questions.length >= 1 && skillsState.questions[0].type === "open" && skillsState.questions[0].prompt.includes("daily work"), "SKILLS room seeded with revised free-text question");
-ok(skillsState.qaPrompts.length === 2 && skillsState.qaPrompts[0].includes("AI Workspace") && skillsState.qaPrompts[1].includes("AI Workspace"), "SKILLS room has 2 revised Q&A prompts");
-skillsPres.close();
-
-// 4. Create a temporary custom-key room for full workflow testing
+// 3. Create a temporary custom-key room for full workflow testing
 const testKey = "E2E" + String(Date.now()).slice(-4);
 r = await fetch(BASE + "/api/rooms", { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ title: "E2E Test Session", code: testKey }) });
 ok(r.status === 200, `custom room ${testKey} created`);
 
+let wsRejected = false;
+try { const w = await open(`${WSBASE}/ws/${testKey}?role=presenter&cid=x`); w.close(); } catch { wsRejected = true; }
+ok(wsRejected, "presenter websocket rejected without login");
+
 const pres = await open(`${WSBASE}/ws/${testKey}?role=presenter&cid=pres`, { Cookie: cookie });
 const pInit = await waitFor(pres, (m) => m.type === "state");
+ok(pInit.questions.length === 1 && pInit.questions[0].type === "open" && pInit.questions[0].prompt.includes("daily work"), "new room starts with revised free-text question");
+ok(pInit.qaPrompts.length === 2 && pInit.qaPrompts[0].includes("AI Workspace") && pInit.qaPrompts[1].includes("AI Workspace"), "new room starts with 2 revised Q&A prompts");
 const qOpenId = pInit.activeId;
 
 const alice = await open(`${WSBASE}/ws/${testKey}?role=participant&cid=alice`);
