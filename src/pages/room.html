@@ -86,11 +86,10 @@
 
 	<div class="card qa-card" id="qaCard" style="display:none;margin-top:0">
 		<div class="ribbon"></div>
-		<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap">
-			<div class="qa-badge" id="qaBadge" style="margin-bottom:0"></div>
+		<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px;flex-wrap:wrap">
+			<h2 style="margin:0">Post-session Q&amp;A</h2>
 			<button type="button" class="btn btn-sm" id="backToQBtn"></button>
 		</div>
-		<h2 style="margin-bottom:16px">Post-session Q&amp;A</h2>
 		<div class="qa-done" id="qaDone" style="display:none"></div>
 		<form id="qaForm">
 			<div class="field">
@@ -124,7 +123,6 @@
 	$("roomKeyPill").textContent = code;
 	$("spotLbl").innerHTML = UI.icon("starFill", "ic-sm") + " Highlighted on screen";
 	$("lockBanner").innerHTML = UI.icon("lock", "ic-sm") + " Responses are paused by the presenter right now.";
-	$("qaBadge").innerHTML = UI.icon("shield", "ic-sm") + " Private to presenter only";
 	$("backToQBtn").innerHTML = UI.icon("arrowLeft", "ic-sm") + " Back to question";
 	$("qaReadyText").innerHTML = UI.icon("shield", "ic-sm") + " Post-session Q&amp;A is open";
 	$("goToQaBtn").innerHTML = "Proceed to Q&amp;A " + UI.icon("arrowRight", "ic-sm");
