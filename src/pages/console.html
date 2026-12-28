@@ -575,7 +575,7 @@
 		$("qNavPos").textContent = qIdx >= 0 ? `${qIdx + 1}/${qs.length}` : `0/${qs.length}`;
 
 		const active = qIdx >= 0 ? qs[qIdx] : null;
-		const isQuiz = active && active.type === "quiz" && !state.qaOpen;
+		const isQuiz = active && active.type === "quiz" && !state.qaOpen && !state.showRanking;
 		$("revealBtn").style.display = isQuiz ? "inline-flex" : "none";
 		if (isQuiz) {
 			const rev = !!state.results?.revealed;
@@ -585,7 +585,9 @@
 		const hasQuiz = (state.totalQuiz || 0) > 0;
 		$("rankingBtn").style.display = hasQuiz && !state.qaOpen ? "inline-flex" : "none";
 		if (hasQuiz) {
-			$("rankingBtn").innerHTML = UI.icon("trophy", "ic-sm") + (state.showRanking ? " Hide ranking" : " Show ranking");
+			$("rankingBtn").innerHTML = state.showRanking
+				? UI.icon("arrowLeft", "ic-sm") + " Back to question"
+				: UI.icon("trophy", "ic-sm") + " Show ranking";
 			$("rankingBtn").className = "btn btn-sm " + (state.showRanking ? "btn-amber" : "btn-soft");
 		}
 		$("nameReqBtn").innerHTML = UI.icon("user", "ic-sm") + (state.requireName ? " Name & icon: On" : " Name & icon: Off");
@@ -698,6 +700,50 @@
 			return;
 		}
 
+		if (state.showRanking && (state.totalQuiz || 0) > 0) {
+			$("stageType").innerHTML = UI.icon("trophy", "ic-sm") + ` Ranking · ${state.totalRevealedQuiz || 0} of ${state.totalQuiz} quiz questions revealed`;
+			$("stagePrompt").textContent = "Leaderboard";
+			const lb = state.leaderboard || [];
+			if (!lb.length) {
+				box.appendChild(UI.emptyState("trophy", "No scores yet", "Click Show answer on a Quiz MC question to calculate rankings."));
+			} else {
+				const top3 = lb.slice(0, 3);
+				const podium = document.createElement("div");
+				podium.className = "podium";
+				// Visual order: #2 left, #1 center, #3 right
+				const slots = top3.length >= 2 ? [top3[1], top3[0], top3[2]].filter(Boolean) : [top3[0]];
+				slots.forEach((entry) => {
+					const rank = lb.indexOf(entry) + 1;
+					const slot = document.createElement("div");
+					slot.className = `pod-slot p${rank}`;
+					slot.innerHTML = `<span class="pod-place">#${rank}</span>${UI.avatarBadge(entry.avatar, rank === 1 ? 82 : 66)}<div class="pod-name"></div><div class="pod-score">${entry.score} / ${state.totalRevealedQuiz || 1}</div>`;
+					slot.querySelector(".pod-name").textContent = entry.name;
+					podium.appendChild(slot);
+				});
+				box.appendChild(podium);
+
+				if (lb.length > 3) {
+					const rest = document.createElement("div");
+					rest.className = "lb-list";
+					lb.slice(3, 15).forEach((entry, i) => {
+						const row = document.createElement("div");
+						row.className = "lb-row";
+						row.innerHTML = `<div class="lb-left"><span class="lb-rank">${i + 4}</span>${UI.avatarBadge(entry.avatar, 42)}<span class="lb-name"></span></div><span class="lb-score">${entry.score} / ${state.totalRevealedQuiz || 1}</span>`;
+						row.querySelector(".lb-name").textContent = entry.name;
+						rest.appendChild(row);
+					});
+					box.appendChild(rest);
+				}
+			}
+			const backWrap = document.createElement("div");
+			backWrap.style.cssText = "text-align:center;margin-top:26px";
+			backWrap.innerHTML = `<button type="button" class="btn btn-soft" id="rankBackBtn">${UI.icon("arrowLeft", "ic-sm")} Back to question</button>`;
+			backWrap.querySelector("#rankBackBtn").onclick = () => send({ type: "settings", showRanking: false });
+			box.appendChild(backWrap);
+			$("spotOverlay").classList.remove("open");
+			return;
+		}
+
 		if (!active) {
 			$("stageType").innerHTML = UI.icon("spark", "ic-sm") + " Ready";
 			$("stagePrompt").textContent = "Select or add a question to begin";
@@ -754,26 +800,6 @@
 			});
 		} else if (active.type === "scale") {
 			UI.renderScale(box, res || { min: active.settings?.min ?? 1, max: active.settings?.max ?? 5, dist: [], count: 0 }, active.settings);
-		}
-
-		// Optional Scoreboard / Ranking (toggled by admin via Show ranking / Hide ranking)
-		if (state.showRanking && (state.totalQuiz || 0) > 0) {
-			const lb = document.createElement("div");
-			lb.className = "card lb-card";
-			lb.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3 style="display:inline-flex;align-items:center;gap:8px;font-size:18px">${UI.icon("trophy", "ic-sm")} Ranking</h3><span class="pill pill-amber">${state.totalRevealedQuiz || 0} / ${state.totalQuiz} revealed</span></div><div class="lb-list"></div>`;
-			const list = lb.querySelector(".lb-list");
-			if (!state.leaderboard?.length) {
-				list.innerHTML = `<div style="color:var(--muted);font-size:14px;padding:8px 0">No scores yet — click Show answer on a Quiz MC question to calculate rankings.</div>`;
-			} else {
-				state.leaderboard.slice(0, 10).forEach((entry, idx) => {
-					const row = document.createElement("div");
-					row.className = "lb-row" + (idx === 0 && entry.score > 0 ? " top1" : "");
-					row.innerHTML = `<div class="lb-left"><span class="lb-rank">${idx + 1}</span>${UI.avatarBadge(entry.avatar, 38)}<span class="lb-name"></span></div><span class="lb-score">${entry.score} / ${state.totalRevealedQuiz || 1}</span>`;
-					row.querySelector(".lb-name").textContent = entry.name;
-					list.appendChild(row);
-				});
-			}
-			box.appendChild(lb);
 		}
 
 		// Spotlight overlay

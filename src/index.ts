@@ -596,7 +596,8 @@ export class Room extends DurableObject {
 		const leaderboard = [...byClient.entries()]
 			.map(([cid, st]) => {
 				const p = profiles.get(cid);
-				return { cid, name: p?.name || "Anonymous", avatar: p?.avatar || "fox", score: st.score, answered: st.answered, lastAt: st.lastAt };
+				const av = p?.avatar && AVATARS.includes(p.avatar) ? p.avatar : "bunny";
+				return { cid, name: p?.name || "Anonymous", avatar: av, score: st.score, answered: st.answered, lastAt: st.lastAt };
 			})
 			.sort((a, b) => b.score - a.score || a.lastAt - b.lastAt)
 			.slice(0, 20)
@@ -707,6 +708,7 @@ export class Room extends DurableObject {
 		}
 		const myQaCount = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM qa_entries WHERE client_id = ?", cid).toArray()[0]?.n || 0;
 		const prof = scores.profiles.get(cid);
+		const safeProfAv = prof?.avatar && AVATARS.includes(prof.avatar) ? prof.avatar : "bunny";
 		const mySc = scores.byClient.get(cid);
 		return {
 			type: "state",
@@ -716,7 +718,7 @@ export class Room extends DurableObject {
 			...flags,
 			qaConfig: base.qaConfig,
 			participants: base.participants,
-			profile: prof ? { name: prof.name, avatar: prof.avatar } : null,
+			profile: prof ? { name: prof.name, avatar: safeProfAv } : null,
 			myScore: { score: mySc?.score || 0, answered: mySc?.answered || 0, totalRevealed: scores.totalRevealed, totalQuiz: scores.totalQuiz },
 			question: active ? { id: active.id, type: active.type, prompt: active.prompt, options: active.options, settings: safeSettings, index: base.index, total: base.total } : null,
 			results: shared,
@@ -788,7 +790,7 @@ export class Room extends DurableObject {
 
 		if (type === "profile") {
 			const name = String(msg.name || "").trim().replace(/\s+/g, " ").slice(0, 30);
-			const avatar = AVATARS.includes(String(msg.avatar)) ? String(msg.avatar) : "fox";
+			const avatar = AVATARS.includes(String(msg.avatar)) ? String(msg.avatar) : "bunny";
 			if (this.flags().requireName && name.length < 1) return err("Please enter your name to join.");
 			this.sql.exec(
 				"INSERT INTO participants (client_id, name, avatar, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(client_id) DO UPDATE SET name = excluded.name, avatar = excluded.avatar, updated_at = excluded.updated_at",
@@ -885,6 +887,7 @@ export class Room extends DurableObject {
 				const q = msg.id ? this.question(id) : undefined;
 				this.setMeta("active", q ? String(q.id) : "0");
 				this.setMeta("spotlight", "0");
+				this.setMeta("showRanking", "0");
 				break;
 			}
 			case "addQuestion": {

@@ -96,7 +96,7 @@
 		<p style="color:var(--muted);font-size:14px;margin:0 0 18px">Enter your name and pick an icon for this session.</p>
 		<div class="field">
 			<label for="profName">Your name</label>
-			<input id="profName" type="text" maxlength="30" placeholder="Enter your name" required />
+			<input id="profName" type="text" maxlength="30" placeholder="Enter your name" />
 		</div>
 		<div class="field">
 			<label>Choose your icon</label>
@@ -297,8 +297,11 @@
 			setConn(true, "Live");
 			const savedName = (localStorage.getItem("sb_name") || "").trim();
 			let savedAv = localStorage.getItem("sb_avatar") || "bunny";
-			if (!UI.AVATARS.some((a) => a.id === savedAv)) savedAv = "bunny";
-			if (savedName) send({ type: "profile", name: savedName, avatar: savedAv });
+			if (!UI.AVATARS.some((a) => a.id === savedAv)) {
+				savedAv = "bunny";
+				localStorage.setItem("sb_avatar", savedAv);
+			}
+			if (savedName || localStorage.getItem("sb_avatar")) send({ type: "profile", name: savedName, avatar: savedAv });
 		};
 		ws.onclose = (ev) => {
 			if (ev.code === 4000) {
@@ -539,23 +542,25 @@
 		document.title = `${state.room?.title || code} — Notes`;
 
 		// Player bar (icon, name, score) & profile gate
-		const hasProfile = !!(state.profile && state.profile.name);
-		const needsProfile = !!state.requireName && !hasProfile;
+		const hasName = !!(state.profile && state.profile.name);
+		const needsProfile = !!state.requireName && !hasName;
 		const showProfileCard = needsProfile || editingProfile;
 		$("profileCard").style.display = showProfileCard ? "block" : "none";
+		$("profName").required = !!state.requireName;
 
 		const sc = state.myScore;
 		const hasQuiz = !!(sc && sc.totalQuiz > 0);
-		const showBar = !showProfileCard && (hasProfile || hasQuiz);
+		const showBar = !showProfileCard && (hasName || !!state.profile || hasQuiz);
 		$("playerBar").classList.toggle("show", showBar);
 		if (showBar) {
-			const avId = hasProfile ? state.profile.avatar : pickedAvatar;
+			const serverAv = state.profile?.avatar;
+			const avId = serverAv && UI.AVATARS.some((a) => a.id === serverAv) ? serverAv : pickedAvatar;
 			$("playerAvatar").innerHTML = UI.avatarBadge(avId, 44);
-			$("playerName").textContent = hasProfile ? state.profile.name : "Anonymous";
-			$("playerSub").textContent = hasProfile ? "Ready to play" : "Tap Edit to set name & icon";
-			if (hasProfile && !editingProfile) {
-				$("profName").value = state.profile.name;
-				pickedAvatar = state.profile.avatar || "bunny";
+			$("playerName").textContent = hasName ? state.profile.name : "Anonymous";
+			$("playerSub").textContent = hasName ? "Ready to play" : "Tap Edit to set name & icon";
+			if (!editingProfile) {
+				if (hasName) $("profName").value = state.profile.name;
+				pickedAvatar = avId;
 			}
 		}
 
