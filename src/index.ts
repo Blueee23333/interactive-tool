@@ -991,6 +991,19 @@ export class Room extends DurableObject {
 				this.setMeta("spotlight", "0");
 				break;
 			}
+			case "resetRoom": {
+				this.sql.exec("DELETE FROM votes");
+				this.sql.exec("DELETE FROM responses");
+				this.sql.exec("DELETE FROM qa_entries");
+				this.sql.exec("DELETE FROM participants");
+				this.setMeta("revealedIds", "[]");
+				this.setMeta("spotlight", "0");
+				this.setMeta("showRanking", "0");
+				this.setMeta("qaOpen", "0");
+				const first = this.sql.exec<{ id: number }>("SELECT id FROM questions ORDER BY pos LIMIT 1").toArray()[0];
+				if (first) this.setMeta("active", String(first.id));
+				break;
+			}
 			case "qaStatus":
 				if (["new", "starred", "reviewed"].includes(String(msg.status))) this.sql.exec("UPDATE qa_entries SET status = ? WHERE id = ?", String(msg.status), id);
 				break;
