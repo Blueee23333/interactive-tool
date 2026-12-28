@@ -552,18 +552,31 @@ textarea { resize: vertical; min-height: 92px; }
 /* Avatar badges */
 .av-badge {
 	display: inline-flex; align-items: center; justify-content: center;
-	border-radius: 50%; color: #fff; flex-shrink: 0;
-	box-shadow: 0 2px 6px rgba(45, 45, 45, 0.16);
+	border-radius: 50%; color: #fff; flex-shrink: 0; overflow: hidden;
+	border: 2px solid #fff;
+	box-shadow: 0 2px 8px rgba(45, 45, 45, 0.18);
 }
-.av-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.av-badge img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.av-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .av-choice {
-	display: flex; flex-direction: column; align-items: center; gap: 5px;
-	padding: 10px 6px; border-radius: 14px; border: 2px solid var(--border);
-	background: var(--surface-alt); font-size: 12px; font-weight: 700; color: var(--muted);
+	display: flex; flex-direction: column; align-items: center; gap: 7px;
+	padding: 12px 8px; border-radius: 16px; border: 2px solid var(--border);
+	background: var(--surface-alt); font-size: 13px; font-weight: 700; color: var(--muted);
 	transition: all 0.14s ease;
 }
 .av-choice:hover { border-color: var(--tangerine); background: var(--peach-soft); transform: translateY(-2px); }
 .av-choice.sel { border-color: var(--orange); background: var(--peach-soft); color: var(--orange-dark); box-shadow: 0 3px 0 #F2C2A0; }
+
+/* Participant player bar */
+.player-bar {
+	display: none; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+	background: var(--surface); border: 2px solid var(--border); border-radius: 18px;
+	padding: 10px 14px; margin-bottom: 16px; box-shadow: 0 3px 0 var(--border);
+}
+.player-bar.show { display: flex; }
+.player-info { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.player-name { font-family: var(--font-display); font-weight: 800; font-size: 16px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.player-right { display: flex; align-items: center; gap: 8px; }
 
 /* Quiz reveal, explanation & celebration */
 .quiz-correct-row { border-color: #22A055 !important; background: #F1FBF4 !important; box-shadow: 0 3px 0 #BFE6CC !important; }

@@ -89,8 +89,10 @@ ok(true, "multiple-choice poll works live");
 pres.send(JSON.stringify({ type: "settings", requireName: true }));
 await waitFor(alice, (m) => m.type === "state" && m.requireName === true);
 alice.send(JSON.stringify({ type: "profile", name: "Alice", avatar: "fox" }));
-bob.send(JSON.stringify({ type: "profile", name: "Bob", avatar: "owl" }));
+bob.send(JSON.stringify({ type: "profile", name: "Bob", avatar: "bunny" }));
 await waitFor(alice, (m) => m.type === "ok" && m.action === "profile");
+const avRes = await fetch(BASE + "/static/avatars/bunny.jpg");
+ok(avRes.status === 200 && (avRes.headers.get("content-type") || "").includes("image/jpeg"), "uploaded avatar images served cleanly");
 ok(true, "participant name & icon profile saved");
 
 pres.send(JSON.stringify({

@@ -768,7 +768,7 @@
 				state.leaderboard.slice(0, 10).forEach((entry, idx) => {
 					const row = document.createElement("div");
 					row.className = "lb-row" + (idx === 0 && entry.score > 0 ? " top1" : "");
-					row.innerHTML = `<div class="lb-left"><span class="lb-rank">${idx + 1}</span>${UI.avatarBadge(entry.avatar, 30)}<span class="lb-name"></span></div><span class="lb-score">${entry.score} / ${state.totalRevealedQuiz || 1}</span>`;
+					row.innerHTML = `<div class="lb-left"><span class="lb-rank">${idx + 1}</span>${UI.avatarBadge(entry.avatar, 38)}<span class="lb-name"></span></div><span class="lb-score">${entry.score} / ${state.totalRevealedQuiz || 1}</span>`;
 					row.querySelector(".lb-name").textContent = entry.name;
 					list.appendChild(row);
 				});

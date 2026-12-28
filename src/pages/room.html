@@ -69,12 +69,25 @@
 			<span>Notes</span>
 		</a>
 		<div class="top-meta">
-			<button type="button" class="prof-pill" id="profPill" title="Edit name and icon"></button>
-			<span class="pill pill-amber" id="scorePill" style="display:none"></span>
 			<span class="pill pill-key" id="roomKeyPill"></span>
 			<span class="pill pill-off" id="connPill"><span class="dot"></span><span id="connText">Connecting</span></span>
 		</div>
 	</header>
+
+	<!-- Player bar: shows user's avatar icon, name, and live quiz score -->
+	<div class="player-bar" id="playerBar">
+		<div class="player-info">
+			<span id="playerAvatar"></span>
+			<div>
+				<div class="player-name" id="playerName"></div>
+				<div style="font-size:12px;color:var(--muted)" id="playerSub">Participant</div>
+			</div>
+		</div>
+		<div class="player-right">
+			<span class="pill pill-amber" id="scorePill" style="display:none;font-size:14px;padding:6px 12px"></span>
+			<button type="button" class="btn btn-sm btn-ghost" id="editProfBtn" title="Edit name and icon"></button>
+		</div>
+	</div>
 
 	<!-- Profile card (shown when room requires name, or when participant clicks to edit) -->
 	<form class="card" id="profileCard" style="display:none;margin-bottom:18px">
@@ -183,12 +196,14 @@
 	let ws, state = null, backoff = 500, renderedQid = null, renderedQaKey = null, seenIds = new Set();
 	let userStep = "auto", prevQaOpen = false;
 	let qaSelected = new Set(), qaOtherOn = false, qaScore1 = null, qaScore2 = null;
-	let editingProfile = false, pickedAvatar = localStorage.getItem("sb_avatar") || "fox";
+	let editingProfile = false, pickedAvatar = localStorage.getItem("sb_avatar") || "bunny";
+	if (!UI.AVATARS.some((a) => a.id === pickedAvatar)) pickedAvatar = "bunny";
 	let celebratedQids = new Set(), prevScoreVal = null;
 	document.addEventListener("pointerdown", () => UI.unlockAudio(), { once: true });
 	$("saveProfBtn").innerHTML = UI.icon("check", "ic-sm") + " Enter room";
+	$("editProfBtn").innerHTML = UI.icon("edit", "ic-sm") + " Edit";
 	$("profName").value = localStorage.getItem("sb_name") || "";
-	$("profPill").onclick = () => { editingProfile = true; render(); };
+	$("editProfBtn").onclick = () => { editingProfile = true; buildAvGrid(); render(); };
 
 	function buildAvGrid() {
 		const g = $("avGrid");
@@ -197,7 +212,7 @@
 			const b = document.createElement("button");
 			b.type = "button";
 			b.className = "av-choice" + (pickedAvatar === av.id ? " sel" : "");
-			b.innerHTML = UI.avatarBadge(av.id, 34) + `<span>${av.label}</span>`;
+			b.innerHTML = UI.avatarBadge(av.id, 64) + `<span>${av.label}</span>`;
 			b.onclick = () => { pickedAvatar = av.id; buildAvGrid(); };
 			g.appendChild(b);
 		});
@@ -281,7 +296,8 @@
 			backoff = 500;
 			setConn(true, "Live");
 			const savedName = (localStorage.getItem("sb_name") || "").trim();
-			const savedAv = localStorage.getItem("sb_avatar") || "fox";
+			let savedAv = localStorage.getItem("sb_avatar") || "bunny";
+			if (!UI.AVATARS.some((a) => a.id === savedAv)) savedAv = "bunny";
 			if (savedName) send({ type: "profile", name: savedName, avatar: savedAv });
 		};
 		ws.onclose = (ev) => {
@@ -370,7 +386,10 @@
 				btn.dataset.idx = String(idx);
 				btn.innerHTML = `<span class="lbl"></span><span class="chk"></span>`;
 				btn.querySelector(".lbl").textContent = opt;
-				btn.onclick = () => send({ type: "respond", qid: q.id, value: idx });
+				btn.onclick = () => {
+					const alreadyPicked = state?.mine !== null && Number(state.mine) === idx;
+					send({ type: "respond", qid: q.id, value: alreadyPicked ? null : idx });
+				};
 				list.appendChild(btn);
 			});
 			area.appendChild(list);
@@ -519,28 +538,31 @@
 	function render() {
 		document.title = `${state.room?.title || code} — Notes`;
 
-		// Profile pill & gate
+		// Player bar (icon, name, score) & profile gate
 		const hasProfile = !!(state.profile && state.profile.name);
 		const needsProfile = !!state.requireName && !hasProfile;
 		const showProfileCard = needsProfile || editingProfile;
 		$("profileCard").style.display = showProfileCard ? "block" : "none";
-		if (hasProfile) {
-			$("profPill").classList.add("show");
-			$("profPill").innerHTML = UI.avatarBadge(state.profile.avatar, 24) + `<span></span>`;
-			$("profPill").querySelector("span:last-child").textContent = state.profile.name;
-			if (!editingProfile) {
+
+		const sc = state.myScore;
+		const hasQuiz = !!(sc && sc.totalQuiz > 0);
+		const showBar = !showProfileCard && (hasProfile || hasQuiz);
+		$("playerBar").classList.toggle("show", showBar);
+		if (showBar) {
+			const avId = hasProfile ? state.profile.avatar : pickedAvatar;
+			$("playerAvatar").innerHTML = UI.avatarBadge(avId, 44);
+			$("playerName").textContent = hasProfile ? state.profile.name : "Anonymous";
+			$("playerSub").textContent = hasProfile ? "Ready to play" : "Tap Edit to set name & icon";
+			if (hasProfile && !editingProfile) {
 				$("profName").value = state.profile.name;
-				pickedAvatar = state.profile.avatar || "fox";
+				pickedAvatar = state.profile.avatar || "bunny";
 			}
-		} else {
-			$("profPill").classList.remove("show");
 		}
 
-		// Score pill (when room has quiz questions)
-		const sc = state.myScore;
-		if (sc && sc.totalQuiz > 0) {
+		// Score pill
+		if (hasQuiz) {
 			$("scorePill").style.display = "inline-flex";
-			$("scorePill").innerHTML = UI.icon("trophy", "ic-sm") + ` Score: ${sc.score}/${sc.totalRevealed || sc.totalQuiz}`;
+			$("scorePill").innerHTML = UI.icon("trophy", "ic-sm") + ` Score: ${sc.score} / ${sc.totalRevealed || sc.totalQuiz}`;
 			if (prevScoreVal !== null && sc.score > prevScoreVal) {
 				$("scorePill").classList.remove("count-bump");
 				void $("scorePill").offsetWidth;
@@ -565,6 +587,9 @@
 		if (renderedQid !== qKey) {
 			renderedQid = qKey;
 			seenIds.clear();
+			// Clear any previous selection focus, feedback, and reveal UI when moving to the next question
+			if (document.activeElement && typeof document.activeElement.blur === "function") document.activeElement.blur();
+			$("feedback").textContent = "";
 			$("quizRevealBanner").innerHTML = "";
 			$("quizExpArea").innerHTML = "";
 			buildInput(q);

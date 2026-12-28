@@ -6,6 +6,7 @@ import consoleHtml from "./pages/console.html?raw";
 import analyticsHtml from "./pages/analytics.html?raw";
 import appCss from "./pages/app.css.txt?raw";
 import uiJs from "./pages/ui.js.txt?raw";
+import { AVATAR_IMAGES } from "./pages/avatars.ts";
 
 const COOKIE = "presenter_token";
 
@@ -93,6 +94,11 @@ export default {
 			if (path === "/presenter") return Response.redirect(url.origin + "/host", 302);
 			if (path === "/static/app.css") return asset(appCss, "text/css; charset=utf-8", "public, max-age=60");
 			if (path === "/static/ui.js") return asset(uiJs, "text/javascript; charset=utf-8", "public, max-age=60");
+			const avMatch = path.match(/^\/static\/avatars\/([a-z0-9_-]+)\.jpg$/);
+			if (avMatch && AVATAR_IMAGES[avMatch[1]]) {
+				const bin = Uint8Array.from(atob(AVATAR_IMAGES[avMatch[1]]), (c) => c.charCodeAt(0));
+				return new Response(bin, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400" } });
+			}
 			if (path === "/health") return json({ ok: true, app: APP_NAME });
 		}
 
@@ -262,7 +268,7 @@ export class Registry extends DurableObject {
 type Role = "presenter" | "participant";
 type QType = "open" | "poll" | "quiz" | "wordcloud" | "scale";
 const QTYPES: QType[] = ["open", "poll", "quiz", "wordcloud", "scale"];
-const AVATARS = ["fox", "cat", "owl", "rocket", "star", "coffee", "palette", "leaf", "bolt", "music"];
+const AVATARS = ["bunny", "hedgehog", "fox", "raccoon", "bear", "cub"];
 interface ParticipantRow {
 	client_id: string;
 	name: string;
@@ -809,10 +815,14 @@ export class Room extends DurableObject {
 				this.sql.exec("INSERT INTO responses (qid, client_id, value, created_at) VALUES (?, ?, ?, ?)", q.id, att.cid, text, Date.now());
 			} else if (q.type === "poll" || q.type === "quiz") {
 				if (q.type === "quiz" && this.revealedSet().has(q.id) && !isHost) return err("The answer has already been revealed.");
-				const i = Math.round(Number(msg.value));
-				if (!(i >= 0 && i < q.options.length)) return err("Please select one of the options.");
-				this.sql.exec("DELETE FROM responses WHERE qid = ? AND client_id = ?", q.id, att.cid);
-				this.sql.exec("INSERT INTO responses (qid, client_id, value, created_at) VALUES (?, ?, ?, ?)", q.id, att.cid, String(i), Date.now());
+				if (msg.value === null) {
+					this.sql.exec("DELETE FROM responses WHERE qid = ? AND client_id = ?", q.id, att.cid);
+				} else {
+					const i = Math.round(Number(msg.value));
+					if (!(i >= 0 && i < q.options.length)) return err("Please select one of the options.");
+					this.sql.exec("DELETE FROM responses WHERE qid = ? AND client_id = ?", q.id, att.cid);
+					this.sql.exec("INSERT INTO responses (qid, client_id, value, created_at) VALUES (?, ?, ?, ?)", q.id, att.cid, String(i), Date.now());
+				}
 			} else if (q.type === "wordcloud") {
 				const word = String(msg.value || "").trim().replace(/\s+/g, " ").slice(0, 25);
 				if (word.length < 1) return err("Please enter a word first.");

@@ -58,21 +58,17 @@ window.SparkUI = (() => {
 	};
 
 	const AVATARS = [
+		{ id: "bunny", label: "Bunny", bg: "#2B7A78" },
+		{ id: "hedgehog", label: "Hedgehog", bg: "#EB8C00" },
 		{ id: "fox", label: "Fox", bg: "#D04A02" },
-		{ id: "cat", label: "Cat", bg: "#EB8C00" },
-		{ id: "owl", label: "Owl", bg: "#DB536A" },
-		{ id: "rocket", label: "Rocket", bg: "#E0301E" },
-		{ id: "star", label: "Star", bg: "#D99400" },
-		{ id: "coffee", label: "Coffee", bg: "#8D4E2A" },
-		{ id: "palette", label: "Artist", bg: "#C23B58" },
-		{ id: "leaf", label: "Leaf", bg: "#2E8B57" },
-		{ id: "bolt", label: "Spark", bg: "#B85D19" },
-		{ id: "music", label: "Music", bg: "#7B4B94" },
+		{ id: "raccoon", label: "Raccoon", bg: "#9B2C3E" },
+		{ id: "bear", label: "Bear", bg: "#5F7A4A" },
+		{ id: "cub", label: "Cub", bg: "#76905A" },
 	];
 
-	function avatarBadge(avatarId, size = 32) {
+	function avatarBadge(avatarId, size = 36) {
 		const av = AVATARS.find((a) => a.id === avatarId) || AVATARS[0];
-		return `<span class="av-badge" style="width:${size}px;height:${size}px;background:${av.bg}" title="${av.label}">${icon("av_" + av.id, size <= 26 ? "ic-sm" : "")}</span>`;
+		return `<span class="av-badge" style="width:${size}px;height:${size}px;background:${av.bg}" title="${av.label}"><img src="/static/avatars/${av.id}.jpg" alt="${av.label}" /></span>`;
 	}
 
 	const TYPE_META = {
