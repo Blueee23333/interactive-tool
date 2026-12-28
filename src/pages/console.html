@@ -151,8 +151,14 @@
 		<header class="toolbar">
 			<span class="pill pill-off" id="connPill"><span class="dot"></span><span id="connText">Connecting</span></span>
 			<span class="pill pill-key" id="topKey"></span>
+			<div style="display:inline-flex;align-items:center;gap:4px" id="qNavGroup">
+				<button type="button" class="btn btn-sm" id="prevQBtn" title="Previous question"></button>
+				<span class="pill" id="qNavPos" style="min-width:48px;justify-content:center">0/0</span>
+				<button type="button" class="btn btn-sm" id="nextQBtn" title="Next question"></button>
+			</div>
 			<span class="sp"></span>
 			<button type="button" class="btn btn-sm btn-primary" id="revealBtn" style="display:none"></button>
+			<button type="button" class="btn btn-sm" id="rankingBtn" style="display:none"></button>
 			<button type="button" class="btn btn-sm hide-on-project" id="nameReqBtn"></button>
 			<button type="button" class="btn btn-sm" id="soundBtn"></button>
 			<button type="button" class="btn btn-sm" id="lockBtn"></button>
@@ -388,6 +394,24 @@
 			setTimeout(() => { $("copyLinkBtn").innerHTML = UI.icon("copy", "ic-sm") + " Copy participant link"; }, 1800);
 		} catch { /* ignore */ }
 	};
+	function stepQuestion(delta) {
+		const qs = state?.questions || [];
+		if (!qs.length) return;
+		const idx = qs.findIndex((q) => q.id === state.activeId);
+		const nextIdx = idx < 0 ? 0 : idx + delta;
+		if (nextIdx < 0 || nextIdx >= qs.length) return;
+		view = "stage";
+		renderViews();
+		if (state.qaOpen) send({ type: "settings", qaOpen: false });
+		send({ type: "activate", id: qs[nextIdx].id });
+	}
+	$("prevQBtn").onclick = () => stepQuestion(-1);
+	$("nextQBtn").onclick = () => stepQuestion(1);
+	document.addEventListener("keydown", (e) => {
+		if (e.target.closest("input, textarea, select") || $("qModal").classList.contains("open") || $("qaModal").classList.contains("open")) return;
+		if (e.key === "ArrowLeft") stepQuestion(-1);
+		else if (e.key === "ArrowRight") stepQuestion(1);
+	});
 	$("revealBtn").onclick = () => {
 		const active = (state?.questions || []).find((q) => q.id === state?.activeId);
 		if (!active || active.type !== "quiz") return;
@@ -395,6 +419,7 @@
 		send({ type: "revealAnswer", id: active.id, revealed: next });
 		if (next && soundOn) UI.playSuccessChime();
 	};
+	$("rankingBtn").onclick = () => state && send({ type: "settings", showRanking: !state.showRanking });
 	$("nameReqBtn").onclick = () => state && send({ type: "settings", requireName: !state.requireName });
 	$("soundBtn").onclick = () => {
 		soundOn = !soundOn;
@@ -540,13 +565,28 @@
 
 	function updateToolbar() {
 		if (!state) return;
-		const active = (state.questions || []).find((q) => q.id === state.activeId);
+		const qs = state.questions || [];
+		const qIdx = qs.findIndex((q) => q.id === state.activeId);
+		$("qNavGroup").style.display = qs.length > 0 ? "inline-flex" : "none";
+		$("prevQBtn").innerHTML = UI.icon("arrowLeft", "ic-sm") + " Prev";
+		$("nextQBtn").innerHTML = "Next " + UI.icon("arrowRight", "ic-sm");
+		$("prevQBtn").disabled = qIdx <= 0;
+		$("nextQBtn").disabled = qIdx < 0 || qIdx >= qs.length - 1;
+		$("qNavPos").textContent = qIdx >= 0 ? `${qIdx + 1}/${qs.length}` : `0/${qs.length}`;
+
+		const active = qIdx >= 0 ? qs[qIdx] : null;
 		const isQuiz = active && active.type === "quiz" && !state.qaOpen;
 		$("revealBtn").style.display = isQuiz ? "inline-flex" : "none";
 		if (isQuiz) {
 			const rev = !!state.results?.revealed;
 			$("revealBtn").innerHTML = UI.icon(rev ? "eyeOff" : "checkCircle", "ic-sm") + (rev ? " Hide answer" : " Show answer");
 			$("revealBtn").className = "btn btn-sm " + (rev ? "btn-amber" : "btn-primary");
+		}
+		const hasQuiz = (state.totalQuiz || 0) > 0;
+		$("rankingBtn").style.display = hasQuiz && !state.qaOpen ? "inline-flex" : "none";
+		if (hasQuiz) {
+			$("rankingBtn").innerHTML = UI.icon("trophy", "ic-sm") + (state.showRanking ? " Hide ranking" : " Show ranking");
+			$("rankingBtn").className = "btn btn-sm " + (state.showRanking ? "btn-amber" : "btn-soft");
 		}
 		$("nameReqBtn").innerHTML = UI.icon("user", "ic-sm") + (state.requireName ? " Name & icon: On" : " Name & icon: Off");
 		$("nameReqBtn").className = "btn btn-sm hide-on-project " + (state.requireName ? "btn-soft" : "");
@@ -707,20 +747,6 @@
 			UI.renderPoll(box, res || { options: active.options, counts: [], count: 0 });
 		} else if (active.type === "quiz") {
 			UI.renderQuiz(box, res || { options: active.options, counts: [], count: 0, revealed: false });
-			if (res?.revealed && state.leaderboard?.length) {
-				const lb = document.createElement("div");
-				lb.className = "card lb-card";
-				lb.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><h3 style="display:inline-flex;align-items:center;gap:8px;font-size:18px">${UI.icon("trophy", "ic-sm")} Scoreboard</h3><span class="pill pill-amber">${state.totalRevealedQuiz || 1} quiz question${state.totalRevealedQuiz === 1 ? "" : "s"} scored</span></div><div class="lb-list"></div>`;
-				const list = lb.querySelector(".lb-list");
-				state.leaderboard.slice(0, 10).forEach((entry, idx) => {
-					const row = document.createElement("div");
-					row.className = "lb-row" + (idx === 0 && entry.score > 0 ? " top1" : "");
-					row.innerHTML = `<div class="lb-left"><span class="lb-rank">${idx + 1}</span>${UI.avatarBadge(entry.avatar, 30)}<span class="lb-name"></span></div><span class="lb-score">${entry.score} / ${state.totalRevealedQuiz || 1}</span>`;
-					row.querySelector(".lb-name").textContent = entry.name;
-					list.appendChild(row);
-				});
-				box.appendChild(lb);
-			}
 		} else if (active.type === "wordcloud") {
 			UI.renderWordCloud(box, res || { words: [] }, {
 				seenWords,
@@ -728,6 +754,26 @@
 			});
 		} else if (active.type === "scale") {
 			UI.renderScale(box, res || { min: active.settings?.min ?? 1, max: active.settings?.max ?? 5, dist: [], count: 0 }, active.settings);
+		}
+
+		// Optional Scoreboard / Ranking (toggled by admin via Show ranking / Hide ranking)
+		if (state.showRanking && (state.totalQuiz || 0) > 0) {
+			const lb = document.createElement("div");
+			lb.className = "card lb-card";
+			lb.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3 style="display:inline-flex;align-items:center;gap:8px;font-size:18px">${UI.icon("trophy", "ic-sm")} Ranking</h3><span class="pill pill-amber">${state.totalRevealedQuiz || 0} / ${state.totalQuiz} revealed</span></div><div class="lb-list"></div>`;
+			const list = lb.querySelector(".lb-list");
+			if (!state.leaderboard?.length) {
+				list.innerHTML = `<div style="color:var(--muted);font-size:14px;padding:8px 0">No scores yet — click Show answer on a Quiz MC question to calculate rankings.</div>`;
+			} else {
+				state.leaderboard.slice(0, 10).forEach((entry, idx) => {
+					const row = document.createElement("div");
+					row.className = "lb-row" + (idx === 0 && entry.score > 0 ? " top1" : "");
+					row.innerHTML = `<div class="lb-left"><span class="lb-rank">${idx + 1}</span>${UI.avatarBadge(entry.avatar, 30)}<span class="lb-name"></span></div><span class="lb-score">${entry.score} / ${state.totalRevealedQuiz || 1}</span>`;
+					row.querySelector(".lb-name").textContent = entry.name;
+					list.appendChild(row);
+				});
+			}
+			box.appendChild(lb);
 		}
 
 		// Spotlight overlay

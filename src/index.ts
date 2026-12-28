@@ -381,6 +381,7 @@ export class Room extends DurableObject {
 		this.setMeta("qaOpen", "0");
 		this.setMeta("showResults", "1");
 		this.setMeta("requireName", requireName ? "1" : "0");
+		this.setMeta("showRanking", "0");
 		this.setMeta("revealedIds", "[]");
 		this.setMeta("qaConfig", JSON.stringify(DEFAULT_QA_CONFIG));
 		this.setMeta("active", "0");
@@ -602,6 +603,7 @@ export class Room extends DurableObject {
 			qaOpen: this.getMeta("qaOpen") === "1",
 			showResults: this.getMeta("showResults", "1") === "1",
 			requireName: this.getMeta("requireName", "0") === "1",
+			showRanking: this.getMeta("showRanking", "0") === "1",
 			spotlight: Number(this.getMeta("spotlight", "0")) || null,
 		};
 	}
@@ -942,7 +944,7 @@ export class Room extends DurableObject {
 					if (!next.q1Options.length) next.q1Options = DEFAULT_QA_CONFIG.q1Options;
 					this.setMeta("qaConfig", JSON.stringify(next));
 				}
-				for (const k of ["locked", "qaOpen", "showResults", "requireName"]) if (typeof msg[k] === "boolean") this.setMeta(k, msg[k] ? "1" : "0");
+				for (const k of ["locked", "qaOpen", "showResults", "requireName", "showRanking"]) if (typeof msg[k] === "boolean") this.setMeta(k, msg[k] ? "1" : "0");
 				break;
 			}
 			case "revealAnswer": {
