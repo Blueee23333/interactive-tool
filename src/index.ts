@@ -268,7 +268,7 @@ export class Registry extends DurableObject {
 type Role = "presenter" | "participant";
 type QType = "open" | "poll" | "quiz" | "wordcloud" | "scale";
 const QTYPES: QType[] = ["open", "poll", "quiz", "wordcloud", "scale"];
-const AVATARS = ["bunny", "hedgehog", "fox", "raccoon", "bear", "cub"];
+const AVATARS = ["bunny", "hedgehog", "fox", "raccoon", "bear", "otter", "koala", "deer"];
 interface ParticipantRow {
 	client_id: string;
 	name: string;

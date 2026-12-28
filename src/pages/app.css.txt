@@ -557,11 +557,11 @@ textarea { resize: vertical; min-height: 92px; }
 	box-shadow: 0 2px 8px rgba(45, 45, 45, 0.18);
 }
 .av-badge img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.av-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.av-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .av-choice {
-	display: flex; flex-direction: column; align-items: center; gap: 7px;
-	padding: 12px 8px; border-radius: 16px; border: 2px solid var(--border);
-	background: var(--surface-alt); font-size: 13px; font-weight: 700; color: var(--muted);
+	display: flex; align-items: center; justify-content: center;
+	padding: 10px; border-radius: 16px; border: 2px solid var(--border);
+	background: var(--surface-alt);
 	transition: all 0.14s ease;
 }
 .av-choice:hover { border-color: var(--tangerine); background: var(--peach-soft); transform: translateY(-2px); }

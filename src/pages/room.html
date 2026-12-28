@@ -212,7 +212,7 @@
 			const b = document.createElement("button");
 			b.type = "button";
 			b.className = "av-choice" + (pickedAvatar === av.id ? " sel" : "");
-			b.innerHTML = UI.avatarBadge(av.id, 64) + `<span>${av.label}</span>`;
+			b.innerHTML = UI.avatarBadge(av.id, 62);
 			b.onclick = () => { pickedAvatar = av.id; buildAvGrid(); };
 			g.appendChild(b);
 		});
