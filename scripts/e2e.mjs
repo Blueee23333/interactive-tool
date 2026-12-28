@@ -85,6 +85,38 @@ alice.send(JSON.stringify({ type: "respond", qid: pollSt.question.id, value: 1 }
 await waitFor(pres, (m) => m.type === "state" && m.results?.kind === "poll" && m.results.counts[1] === 1);
 ok(true, "multiple-choice poll works live");
 
+// 6b. Add & test Quiz MC (with answer, explanation, reveal, score, name & icon)
+pres.send(JSON.stringify({ type: "settings", requireName: true }));
+await waitFor(alice, (m) => m.type === "state" && m.requireName === true);
+alice.send(JSON.stringify({ type: "profile", name: "Alice", avatar: "fox" }));
+bob.send(JSON.stringify({ type: "profile", name: "Bob", avatar: "owl" }));
+await waitFor(alice, (m) => m.type === "ok" && m.action === "profile");
+ok(true, "participant name & icon profile saved");
+
+pres.send(JSON.stringify({
+	type: "addQuestion",
+	activate: true,
+	question: {
+		type: "quiz",
+		prompt: "Which feature runs on a weekly timer?",
+		options: ["Prompt", "Skill", "Schedule"],
+		settings: { correctIndex: 2, explanation: "Schedule runs recurring tasks automatically at set times." },
+	},
+}));
+const quizSt = await waitFor(alice, (m) => m.type === "state" && m.question?.type === "quiz");
+ok(!("correctIndex" in (quizSt.question.settings || {})) && quizSt.results?.revealed === false, "quiz answer & explanation hidden before Show answer");
+alice.send(JSON.stringify({ type: "respond", qid: quizSt.question.id, value: 2 }));
+bob.send(JSON.stringify({ type: "respond", qid: quizSt.question.id, value: 0 }));
+await waitFor(pres, (m) => m.type === "state" && m.results?.kind === "quiz" && m.results.count === 2);
+
+pres.send(JSON.stringify({ type: "revealAnswer", id: quizSt.question.id, revealed: true }));
+const aliceRev = await waitFor(alice, (m) => m.type === "state" && m.results?.revealed === true);
+const bobRev = await waitFor(bob, (m) => m.type === "state" && m.results?.revealed === true);
+ok(aliceRev.results.isCorrect === true && aliceRev.myScore?.score === 1 && aliceRev.results.explanation.includes("recurring"), "correct participant sees +1 score & explanation");
+ok(bobRev.results.isCorrect === false && bobRev.myScore?.score === 0, "incorrect participant sees 0 score");
+const presLb = await waitFor(pres, (m) => m.type === "state" && m.leaderboard?.length >= 2);
+ok(presLb.leaderboard[0].name === "Alice" && presLb.leaderboard[0].avatar === "fox" && presLb.leaderboard[0].score === 1, "presenter scoreboard ranks Alice #1 with icon & score");
+
 // 7. Add & test Word Cloud
 pres.send(JSON.stringify({ type: "addQuestion", activate: true, question: { type: "wordcloud", prompt: "One word for AI", settings: { maxPerPerson: 3 } } }));
 const wcSt = await waitFor(alice, (m) => m.type === "state" && m.question?.type === "wordcloud");

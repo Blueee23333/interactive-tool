@@ -146,7 +146,7 @@ export default {
 				for (const q of s.questions) {
 					for (const r of q.responses) {
 						if (r.hidden) continue;
-						const val = q.type === "poll" ? (q.options[Number(r.value)] ?? r.value) : r.value;
+						const val = q.type === "poll" || q.type === "quiz" ? (q.options[Number(r.value)] ?? r.value) : r.value;
 						lines.push([esc(s.room.code), esc(s.room.title), "response", esc(q.prompt), q.type, esc(val), "", "", "", new Date(r.at).toISOString()].join(","));
 					}
 				}
@@ -172,7 +172,7 @@ export default {
 			if (!(await isPresenter(req))) return json({ ok: false }, 401);
 			if (method === "GET") return json({ ok: true, rooms: await registry().list() });
 			if (method === "POST") {
-				let body: { code?: string; title?: string } = {};
+				let body: { code?: string; title?: string; requireName?: boolean } = {};
 				try {
 					body = await req.json();
 				} catch {
@@ -183,7 +183,7 @@ export default {
 				if (code.length < 3) return json({ ok: false, error: "Room keys must have at least 3 letters or numbers." }, 400);
 				const created = await registry().create(code, title);
 				if (!created) return json({ ok: false, error: `The room key ${code} is already in use.` }, 409);
-				await roomStub(code).init(code, title, false);
+				await roomStub(code).init(code, title, false, !!body.requireName);
 				return json({ ok: true, room: created });
 			}
 		}
@@ -260,8 +260,15 @@ export class Registry extends DurableObject {
 
 // ---------------------------------------------------------------- room
 type Role = "presenter" | "participant";
-type QType = "open" | "poll" | "wordcloud" | "scale";
-const QTYPES: QType[] = ["open", "poll", "wordcloud", "scale"];
+type QType = "open" | "poll" | "quiz" | "wordcloud" | "scale";
+const QTYPES: QType[] = ["open", "poll", "quiz", "wordcloud", "scale"];
+const AVATARS = ["fox", "cat", "owl", "rocket", "star", "coffee", "palette", "leaf", "bolt", "music"];
+interface ParticipantRow {
+	client_id: string;
+	name: string;
+	avatar: string;
+	updated_at: number;
+}
 interface Attachment {
 	role: Role;
 	cid: string;
@@ -313,14 +320,20 @@ function cleanQuestion(input: unknown): Omit<Question, "id" | "pos"> | string {
 	if (prompt.length < 3) return "Write a question with at least 3 characters.";
 	let options: string[] = [];
 	const settings: Record<string, unknown> = {};
-	if (type === "poll") {
+	if (type === "poll" || type === "quiz") {
 		options = (Array.isArray(q.options) ? q.options : [])
 			.map((o) => String(o || "").trim().slice(0, 80))
 			.filter(Boolean)
 			.slice(0, 8);
-		if (options.length < 2) return "A multiple choice poll needs at least 2 options.";
+		if (options.length < 2) return "A multiple choice question needs at least 2 options.";
 	}
 	const s = (q.settings || {}) as Record<string, unknown>;
+	if (type === "quiz") {
+		const ci = Math.round(Number(s.correctIndex ?? 0));
+		if (!(ci >= 0 && ci < options.length)) return "Select which option is the correct answer.";
+		settings.correctIndex = ci;
+		settings.explanation = String(s.explanation || "").trim().slice(0, 400);
+	}
 	if (type === "scale") {
 		const min = Math.max(0, Math.min(1, Math.round(Number(s.min ?? 1))));
 		const max = Math.max(3, Math.min(10, Math.round(Number(s.max ?? 5))));
@@ -346,6 +359,7 @@ export class Room extends DurableObject {
 		this.sql.exec(`CREATE INDEX IF NOT EXISTS responses_qid ON responses (qid)`);
 		this.sql.exec(`CREATE TABLE IF NOT EXISTS votes (rid INTEGER NOT NULL, client_id TEXT NOT NULL, PRIMARY KEY (rid, client_id))`);
 		this.sql.exec(`CREATE TABLE IF NOT EXISTS qa_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id TEXT NOT NULL, q1 TEXT NOT NULL DEFAULT '', q2 TEXT NOT NULL DEFAULT '', r1 INTEGER, r2 INTEGER, status TEXT NOT NULL DEFAULT 'new', created_at INTEGER NOT NULL)`);
+		this.sql.exec(`CREATE TABLE IF NOT EXISTS participants (client_id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', avatar TEXT NOT NULL DEFAULT 'fox', updated_at INTEGER NOT NULL)`);
 		try { this.sql.exec("ALTER TABLE qa_entries ADD COLUMN r1 INTEGER"); } catch { /* already exists */ }
 		try { this.sql.exec("ALTER TABLE qa_entries ADD COLUMN r2 INTEGER"); } catch { /* already exists */ }
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -359,13 +373,15 @@ export class Room extends DurableObject {
 		this.sql.exec("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value);
 	}
 
-	async init(code: string, title: string, seed: boolean) {
+	async init(code: string, title: string, seed: boolean, requireName = false) {
 		if (this.getMeta("code")) return;
 		this.setMeta("code", code);
 		this.setMeta("title", title);
 		this.setMeta("locked", "0");
 		this.setMeta("qaOpen", "0");
 		this.setMeta("showResults", "1");
+		this.setMeta("requireName", requireName ? "1" : "0");
+		this.setMeta("revealedIds", "[]");
 		this.setMeta("qaConfig", JSON.stringify(DEFAULT_QA_CONFIG));
 		this.setMeta("active", "0");
 		const questions = seed ? SEED_QUESTIONS : [{ type: "open" as QType, prompt: DEFAULT_MAIN_QUESTION, options: [], settings: {} }];
@@ -416,8 +432,10 @@ export class Room extends DurableObject {
 			const votes = this.voteCounts(q.id);
 			for (const r of res) {
 				let value = r.value;
-				if (q.type === "poll") value = q.options[Number(r.value)] ?? r.value;
-				lines.push(["response", esc(q.prompt), q.type, esc(value), "", votes.get(r.id) || 0, r.hidden ? "hidden" : "visible", new Date(r.created_at).toISOString()].join(","));
+				let extra = "";
+				if (q.type === "poll" || q.type === "quiz") value = q.options[Number(r.value)] ?? r.value;
+				if (q.type === "quiz") extra = Number(r.value) === Number(q.settings.correctIndex) ? "correct" : "incorrect";
+				lines.push(["response", esc(q.prompt), q.type, esc(value), esc(extra), votes.get(r.id) || 0, r.hidden ? "hidden" : "visible", new Date(r.created_at).toISOString()].join(","));
 			}
 		}
 		const cfg = this.qaConfig();
@@ -464,13 +482,22 @@ export class Room extends DurableObject {
 				items: visible.map((r) => ({ id: r.id, text: r.value, votes: votes.get(r.id) || 0, hidden: !!r.hidden, at: r.created_at, _cid: r.client_id, _voters: voters.get(r.id) })),
 			};
 		}
-		if (q.type === "poll") {
+		if (q.type === "poll" || q.type === "quiz") {
 			const counts = q.options.map(() => 0);
 			for (const r of rows) {
 				const i = Number(r.value);
 				if (counts[i] !== undefined) counts[i]++;
 			}
-			return { kind: "poll", respondents, count: rows.length, options: q.options, counts, _byClient: new Map(rows.map((r) => [r.client_id, Number(r.value)])) };
+			const baseRes = { kind: q.type, respondents, count: rows.length, options: q.options, counts, _byClient: new Map(rows.map((r) => [r.client_id, Number(r.value)])) };
+			if (q.type === "quiz") {
+				return {
+					...baseRes,
+					revealed: this.revealedSet().has(q.id),
+					correctIndex: Number(q.settings.correctIndex ?? 0),
+					explanation: String(q.settings.explanation || ""),
+				};
+			}
+			return baseRes;
 		}
 		if (q.type === "wordcloud") {
 			const freq = new Map<string, { word: string; n: number; hidden: boolean; ids: number[] }>();
@@ -527,11 +554,54 @@ export class Room extends DurableObject {
 		}
 		return DEFAULT_QA_CONFIG;
 	}
+	revealedSet(): Set<number> {
+		try {
+			const arr = JSON.parse(this.getMeta("revealedIds", "[]"));
+			return new Set(Array.isArray(arr) ? arr.map(Number) : []);
+		} catch {
+			return new Set();
+		}
+	}
+	saveRevealed(set: Set<number>) {
+		this.setMeta("revealedIds", JSON.stringify([...set]));
+	}
+	profilesMap(): Map<string, ParticipantRow> {
+		const rows = this.sql.exec<ParticipantRow>("SELECT client_id, name, avatar, updated_at FROM participants").toArray();
+		return new Map(rows.map((r) => [r.client_id, r]));
+	}
+	computeScores(questions: Question[]) {
+		const revealed = this.revealedSet();
+		const quizQs = questions.filter((q) => q.type === "quiz");
+		const revealedQuizQs = quizQs.filter((q) => revealed.has(q.id));
+		const byClient = new Map<string, { score: number; answered: number; lastAt: number }>();
+		for (const q of revealedQuizQs) {
+			const correct = Number(q.settings.correctIndex ?? 0);
+			const rows = this.sql.exec<ResponseRow>("SELECT client_id, value, created_at FROM responses WHERE qid = ?", q.id).toArray();
+			for (const r of rows) {
+				const cur = byClient.get(r.client_id) || { score: 0, answered: 0, lastAt: 0 };
+				cur.answered++;
+				if (Number(r.value) === correct) cur.score++;
+				cur.lastAt = Math.max(cur.lastAt, r.created_at);
+				byClient.set(r.client_id, cur);
+			}
+		}
+		const profiles = this.profilesMap();
+		const leaderboard = [...byClient.entries()]
+			.map(([cid, st]) => {
+				const p = profiles.get(cid);
+				return { cid, name: p?.name || "Anonymous", avatar: p?.avatar || "fox", score: st.score, answered: st.answered, lastAt: st.lastAt };
+			})
+			.sort((a, b) => b.score - a.score || a.lastAt - b.lastAt)
+			.slice(0, 20)
+			.map(({ name, avatar, score, answered }) => ({ name, avatar, score, answered }));
+		return { totalQuiz: quizQs.length, totalRevealed: revealedQuizQs.length, byClient, leaderboard, profiles };
+	}
 	flags() {
 		return {
 			locked: this.getMeta("locked") === "1",
 			qaOpen: this.getMeta("qaOpen") === "1",
 			showResults: this.getMeta("showResults", "1") === "1",
+			requireName: this.getMeta("requireName", "0") === "1",
 			spotlight: Number(this.getMeta("spotlight", "0")) || null,
 		};
 	}
@@ -549,6 +619,7 @@ export class Room extends DurableObject {
 		let results: unknown = null;
 		if (active) results = stripPrivate(this.results(active, true) as Record<string, unknown>);
 		const qa = this.sql.exec<QaRow>("SELECT id, q1, q2, r1, r2, status, created_at FROM qa_entries ORDER BY id DESC").toArray();
+		const scores = this.computeScores(questions);
 		return {
 			type: "state",
 			role: "presenter",
@@ -560,6 +631,9 @@ export class Room extends DurableObject {
 			activeId: active ? active.id : null,
 			questions: questions.map((q) => ({ ...q, respondents: counts.get(q.id) || 0 })),
 			results,
+			leaderboard: scores.leaderboard,
+			totalQuiz: scores.totalQuiz,
+			totalRevealedQuiz: scores.totalRevealed,
 			qa,
 		};
 	}
@@ -574,6 +648,7 @@ export class Room extends DurableObject {
 			index,
 			total: questions.length,
 			results: active ? (this.results(active, false) as Record<string, unknown>) : null,
+			scores: this.computeScores(questions),
 			flags: this.flags(),
 			qaConfig: this.qaConfig(),
 			participants: this.participantCount(exclude),
@@ -582,9 +657,10 @@ export class Room extends DurableObject {
 	}
 
 	participantState(base: ReturnType<Room["participantBase"]>, cid: string) {
-		const { active, results, flags } = base;
+		const { active, results, flags, scores } = base;
 		let mine: unknown = null;
 		let shared: unknown = null;
+		let safeSettings: Record<string, unknown> = active ? { ...active.settings } : {};
 		if (active && results) {
 			if (active.type === "open") {
 				const mineItems = (results.items as Array<Record<string, unknown>>)
@@ -592,14 +668,38 @@ export class Room extends DurableObject {
 					.map((i) => ({ id: i.id, text: i.text, at: i.at, mine: true }));
 				mine = { count: mineItems.length };
 				shared = { kind: "open", count: mineItems.length, items: mineItems };
+			} else if (active.type === "quiz") {
+				// Never leak correctIndex or explanation until presenter clicks Show answer
+				delete safeSettings.correctIndex;
+				delete safeSettings.explanation;
+				const byClient = results._byClient as Map<string, number>;
+				mine = byClient.get(cid) ?? null;
+				const revealed = !!results.revealed;
+				if (revealed) {
+					const ci = Number(results.correctIndex);
+					shared = {
+						kind: "quiz",
+						revealed: true,
+						count: results.count,
+						respondents: results.respondents,
+						options: results.options,
+						counts: results.counts,
+						correctIndex: ci,
+						explanation: String(results.explanation || ""),
+						isCorrect: mine !== null && Number(mine) === ci,
+					};
+				} else {
+					shared = { kind: "quiz", revealed: false, count: results.count, respondents: results.respondents };
+				}
 			} else {
 				const byClient = results._byClient as Map<string, unknown>;
 				mine = byClient.get(cid) ?? null;
 				shared = { kind: results.kind, count: results.count, respondents: results.respondents, hiddenResults: true };
 			}
 		}
-		// Only tell THIS participant whether they submitted the private Q&A form; NEVER return other people's Q&A entries.
 		const myQaCount = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM qa_entries WHERE client_id = ?", cid).toArray()[0]?.n || 0;
+		const prof = scores.profiles.get(cid);
+		const mySc = scores.byClient.get(cid);
 		return {
 			type: "state",
 			role: "participant",
@@ -608,7 +708,9 @@ export class Room extends DurableObject {
 			...flags,
 			qaConfig: base.qaConfig,
 			participants: base.participants,
-			question: active ? { id: active.id, type: active.type, prompt: active.prompt, options: active.options, settings: active.settings, index: base.index, total: base.total } : null,
+			profile: prof ? { name: prof.name, avatar: prof.avatar } : null,
+			myScore: { score: mySc?.score || 0, answered: mySc?.answered || 0, totalRevealed: scores.totalRevealed, totalQuiz: scores.totalQuiz },
+			question: active ? { id: active.id, type: active.type, prompt: active.prompt, options: active.options, settings: safeSettings, index: base.index, total: base.total } : null,
 			results: shared,
 			mine,
 			myQaSubmitted: myQaCount > 0,
@@ -676,6 +778,21 @@ export class Room extends DurableObject {
 		const err = (message: string) => this.reply(ws, { type: "error", message });
 		const isHost = att.role === "presenter";
 
+		if (type === "profile") {
+			const name = String(msg.name || "").trim().replace(/\s+/g, " ").slice(0, 30);
+			const avatar = AVATARS.includes(String(msg.avatar)) ? String(msg.avatar) : "fox";
+			if (this.flags().requireName && name.length < 1) return err("Please enter your name to join.");
+			this.sql.exec(
+				"INSERT INTO participants (client_id, name, avatar, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(client_id) DO UPDATE SET name = excluded.name, avatar = excluded.avatar, updated_at = excluded.updated_at",
+				att.cid,
+				name,
+				avatar,
+				Date.now(),
+			);
+			this.reply(ws, { type: "ok", action: "profile" });
+			return this.broadcast();
+		}
+
 		if (type === "respond") {
 			const activeId = Number(this.getMeta("active", "0"));
 			const q = this.question(Number(msg.qid));
@@ -688,7 +805,8 @@ export class Room extends DurableObject {
 				if (this.sql.exec("SELECT 1 FROM responses WHERE qid = ? AND client_id = ? AND lower(value) = lower(?)", q.id, att.cid, text).toArray().length)
 					return err("You have already submitted that idea.");
 				this.sql.exec("INSERT INTO responses (qid, client_id, value, created_at) VALUES (?, ?, ?, ?)", q.id, att.cid, text, Date.now());
-			} else if (q.type === "poll") {
+			} else if (q.type === "poll" || q.type === "quiz") {
+				if (q.type === "quiz" && this.revealedSet().has(q.id) && !isHost) return err("The answer has already been revealed.");
 				const i = Math.round(Number(msg.value));
 				if (!(i >= 0 && i < q.options.length)) return err("Please select one of the options.");
 				this.sql.exec("DELETE FROM responses WHERE qid = ? AND client_id = ?", q.id, att.cid);
@@ -824,7 +942,13 @@ export class Room extends DurableObject {
 					if (!next.q1Options.length) next.q1Options = DEFAULT_QA_CONFIG.q1Options;
 					this.setMeta("qaConfig", JSON.stringify(next));
 				}
-				for (const k of ["locked", "qaOpen", "showResults"]) if (typeof msg[k] === "boolean") this.setMeta(k, msg[k] ? "1" : "0");
+				for (const k of ["locked", "qaOpen", "showResults", "requireName"]) if (typeof msg[k] === "boolean") this.setMeta(k, msg[k] ? "1" : "0");
+				break;
+			}
+			case "revealAnswer": {
+				const set = this.revealedSet();
+				if (msg.revealed) set.add(id); else set.delete(id);
+				this.saveRevealed(set);
 				break;
 			}
 			case "spotlight":
@@ -843,11 +967,15 @@ export class Room extends DurableObject {
 				this.sql.exec("DELETE FROM responses WHERE id = ?", id);
 				if (Number(this.getMeta("spotlight")) === id) this.setMeta("spotlight", "0");
 				break;
-			case "clearQuestion":
+			case "clearQuestion": {
 				this.sql.exec("DELETE FROM votes WHERE rid IN (SELECT id FROM responses WHERE qid = ?)", id);
 				this.sql.exec("DELETE FROM responses WHERE qid = ?", id);
+				const set = this.revealedSet();
+				set.delete(id);
+				this.saveRevealed(set);
 				this.setMeta("spotlight", "0");
 				break;
+			}
 			case "qaStatus":
 				if (["new", "starred", "reviewed"].includes(String(msg.status))) this.sql.exec("UPDATE qa_entries SET status = ? WHERE id = ?", String(msg.status), id);
 				break;

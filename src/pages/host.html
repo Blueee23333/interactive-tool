@@ -84,6 +84,10 @@
 				</div>
 				<button class="btn btn-primary" type="submit" id="createBtn"></button>
 			</div>
+			<label style="display:inline-flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer">
+				<input id="roomReqName" type="checkbox" style="width:auto" />
+				Ask participants to enter their name &amp; pick an icon
+			</label>
 			<div class="msg" id="createMsg"></div>
 		</form>
 
@@ -150,11 +154,13 @@
 		$("createMsg").textContent = "";
 		const title = $("roomTitle").value.trim();
 		const code = $("roomKey").value.trim();
-		const r = await fetch("/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, code }) });
+		const requireName = $("roomReqName").checked;
+		const r = await fetch("/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, code, requireName }) });
 		const d = await r.json().catch(() => ({}));
 		if (r.ok) {
 			$("roomTitle").value = "";
 			$("roomKey").value = "";
+			$("roomReqName").checked = false;
 			$("createMsg").textContent = `Room ${d.room.code} created.`;
 			$("createMsg").className = "msg ok";
 			loadRooms();

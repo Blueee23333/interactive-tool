@@ -388,10 +388,11 @@
 						});
 						gbBody.appendChild(grid);
 					}
-				} else if (g.type === "poll") {
+				} else if (g.type === "poll" || g.type === "quiz") {
 					const counts = g.options.map(() => 0);
 					g.entries.forEach((e) => { const i = Number(e.value); if (counts[i] !== undefined) counts[i]++; });
-					UI.renderPoll(gbBody, { options: g.options, counts, count: g.entries.length });
+					if (g.type === "quiz") UI.renderQuiz(gbBody, { options: g.options, counts, count: g.entries.length, revealed: true, correctIndex: g.settings?.correctIndex ?? 0, explanation: g.settings?.explanation || "" });
+					else UI.renderPoll(gbBody, { options: g.options, counts, count: g.entries.length });
 				} else if (g.type === "wordcloud") {
 					const freq = new Map();
 					g.entries.forEach((e) => {

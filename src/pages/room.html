@@ -26,6 +26,11 @@
 	.opt-btn { width: 100%; text-align: left; padding: 14px 16px; border-radius: var(--radius-sm); border: 2px solid var(--border); background: var(--surface-alt); font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: space-between; gap: 10px; transition: all 0.12s ease; }
 	.opt-btn:hover:not(:disabled) { border-color: var(--tangerine); background: var(--peach-soft); }
 	.opt-btn.picked { border-color: var(--orange); background: var(--peach-soft); color: var(--orange-dark); box-shadow: 0 3px 0 #F2C2A0; }
+	.opt-btn.opt-correct { border-color: #22A055 !important; background: #ECF8F0 !important; color: #166534 !important; box-shadow: 0 3px 0 #BFE6CC !important; }
+	.opt-btn.opt-wrong { border-color: var(--crimson) !important; background: var(--rose-soft) !important; color: #9F1C34 !important; box-shadow: 0 3px 0 #F4BCC6 !important; }
+	.prof-pill { display: none; align-items: center; gap: 7px; padding: 4px 10px 4px 5px; border-radius: 999px; border: 1.5px solid var(--border); background: var(--surface); font-size: 13px; font-weight: 700; color: var(--ink); }
+	.prof-pill.show { display: inline-flex; }
+	.prof-pill:hover { border-color: var(--orange); }
 	.scale-picks { display: flex; gap: 10px; flex-wrap: wrap; }
 	.scale-pick { flex: 1; min-width: 48px; padding: 14px 8px; border-radius: var(--radius-sm); border: 2px solid var(--border); background: var(--surface-alt); font-family: var(--font-display); font-weight: 800; font-size: 18px; text-align: center; transition: all 0.12s ease; }
 	.scale-pick:hover:not(:disabled) { border-color: var(--tangerine); background: var(--peach-soft); }
@@ -64,10 +69,29 @@
 			<span>Notes</span>
 		</a>
 		<div class="top-meta">
+			<button type="button" class="prof-pill" id="profPill" title="Edit name and icon"></button>
+			<span class="pill pill-amber" id="scorePill" style="display:none"></span>
 			<span class="pill pill-key" id="roomKeyPill"></span>
 			<span class="pill pill-off" id="connPill"><span class="dot"></span><span id="connText">Connecting</span></span>
 		</div>
 	</header>
+
+	<!-- Profile card (shown when room requires name, or when participant clicks to edit) -->
+	<form class="card" id="profileCard" style="display:none;margin-bottom:18px">
+		<div class="ribbon"></div>
+		<h2 style="font-size:22px;margin-bottom:4px">Set up your profile</h2>
+		<p style="color:var(--muted);font-size:14px;margin:0 0 18px">Enter your name and pick an icon for this session.</p>
+		<div class="field">
+			<label for="profName">Your name</label>
+			<input id="profName" type="text" maxlength="30" placeholder="Enter your name" required />
+		</div>
+		<div class="field">
+			<label>Choose your icon</label>
+			<div class="av-grid" id="avGrid"></div>
+		</div>
+		<button class="btn btn-primary" type="submit" id="saveProfBtn" style="width:100%"></button>
+		<div class="msg" id="profErr"></div>
+	</form>
 
 	<div class="banner" id="qaReadyBanner" style="justify-content:space-between;background:var(--peach-soft);border-color:#F2C2A0;color:var(--orange-dark)">
 		<span id="qaReadyText" style="display:inline-flex;align-items:center;gap:8px"></span>
@@ -86,7 +110,9 @@
 			<h1 id="qPrompt">Joining session…</h1>
 		</div>
 		<div class="banner" id="lockBanner"></div>
+		<div id="quizRevealBanner"></div>
 		<div id="inputArea"></div>
+		<div id="quizExpArea"></div>
 		<div class="msg" id="feedback"></div>
 	</div>
 
@@ -157,6 +183,36 @@
 	let ws, state = null, backoff = 500, renderedQid = null, renderedQaKey = null, seenIds = new Set();
 	let userStep = "auto", prevQaOpen = false;
 	let qaSelected = new Set(), qaOtherOn = false, qaScore1 = null, qaScore2 = null;
+	let editingProfile = false, pickedAvatar = localStorage.getItem("sb_avatar") || "fox";
+	let celebratedQids = new Set(), prevScoreVal = null;
+	document.addEventListener("pointerdown", () => UI.unlockAudio(), { once: true });
+	$("saveProfBtn").innerHTML = UI.icon("check", "ic-sm") + " Enter room";
+	$("profName").value = localStorage.getItem("sb_name") || "";
+	$("profPill").onclick = () => { editingProfile = true; render(); };
+
+	function buildAvGrid() {
+		const g = $("avGrid");
+		g.innerHTML = "";
+		UI.AVATARS.forEach((av) => {
+			const b = document.createElement("button");
+			b.type = "button";
+			b.className = "av-choice" + (pickedAvatar === av.id ? " sel" : "");
+			b.innerHTML = UI.avatarBadge(av.id, 34) + `<span>${av.label}</span>`;
+			b.onclick = () => { pickedAvatar = av.id; buildAvGrid(); };
+			g.appendChild(b);
+		});
+	}
+	buildAvGrid();
+
+	$("profileCard").addEventListener("submit", (e) => {
+		e.preventDefault();
+		const name = $("profName").value.trim();
+		if (state?.requireName && !name) return showMsg($("profErr"), "Please enter your name.", false);
+		localStorage.setItem("sb_name", name);
+		localStorage.setItem("sb_avatar", pickedAvatar);
+		send({ type: "profile", name, avatar: pickedAvatar });
+	});
+
 	$("backToQBtn").onclick = () => { userStep = "question"; render(); };
 	$("goToQaBtn").onclick = () => { userStep = "qa"; render(); };
 
@@ -221,7 +277,13 @@
 	function connect() {
 		const proto = location.protocol === "https:" ? "wss" : "ws";
 		ws = new WebSocket(`${proto}://${location.host}/ws/${encodeURIComponent(code)}?role=participant&cid=${encodeURIComponent(cid)}`);
-		ws.onopen = () => { backoff = 500; setConn(true, "Live"); };
+		ws.onopen = () => {
+			backoff = 500;
+			setConn(true, "Live");
+			const savedName = (localStorage.getItem("sb_name") || "").trim();
+			const savedAv = localStorage.getItem("sb_avatar") || "fox";
+			if (savedName) send({ type: "profile", name: savedName, avatar: savedAv });
+		};
 		ws.onclose = (ev) => {
 			if (ev.code === 4000) {
 				setConn(false, "Session ended");
@@ -243,6 +305,9 @@
 					const inp = $("openInput") || $("wordInput");
 					if (inp) { inp.value = ""; const c = $("charCount"); if (c) c.textContent = "0"; }
 					showMsg($("feedback"), msg.qtype === "open" ? "Idea added to the board." : "Response recorded.", true);
+				} else if (msg.action === "profile") {
+					editingProfile = false;
+					render();
 				} else if (msg.action === "submitQa") {
 					qaSelected.clear();
 					qaOtherOn = false;
@@ -294,7 +359,7 @@
 				send({ type: "respond", qid: q.id, value: val });
 			});
 			area.appendChild(form);
-		} else if (q.type === "poll") {
+		} else if (q.type === "poll" || q.type === "quiz") {
 			const list = document.createElement("div");
 			list.className = "opt-list";
 			list.id = "pollOpts";
@@ -353,13 +418,51 @@
 		if (q.type === "open") {
 			const btn = $("sendOpenBtn");
 			if (btn) btn.disabled = locked;
-		} else if (q.type === "poll") {
+		} else if (q.type === "poll" || q.type === "quiz") {
+			const isQuiz = q.type === "quiz";
+			const revealed = isQuiz && !!state.results?.revealed;
+			const ci = revealed ? Number(state.results.correctIndex) : -1;
 			document.querySelectorAll("#pollOpts .opt-btn").forEach((b) => {
-				const picked = state.mine !== null && Number(b.dataset.idx) === Number(state.mine);
-				b.classList.toggle("picked", picked);
-				b.disabled = locked;
-				b.querySelector(".chk").innerHTML = picked ? UI.icon("check", "ic-sm") : "";
+				const idx = Number(b.dataset.idx);
+				const picked = state.mine !== null && idx === Number(state.mine);
+				b.classList.toggle("picked", !revealed && picked);
+				b.classList.toggle("opt-correct", revealed && idx === ci);
+				b.classList.toggle("opt-wrong", revealed && picked && idx !== ci);
+				b.disabled = locked || revealed;
+				if (revealed && idx === ci) b.querySelector(".chk").innerHTML = UI.icon("checkCircle", "ic-sm");
+				else if (revealed && picked && idx !== ci) b.querySelector(".chk").innerHTML = UI.icon("xCircle", "ic-sm");
+				else b.querySelector(".chk").innerHTML = picked ? UI.icon("check", "ic-sm") : "";
 			});
+			const revBanner = $("quizRevealBanner");
+			const expArea = $("quizExpArea");
+			revBanner.innerHTML = "";
+			expArea.innerHTML = "";
+			if (isQuiz && revealed) {
+				const correct = !!state.results.isCorrect;
+				const b = document.createElement("div");
+				b.className = "quiz-result-banner " + (correct ? "win" : "miss");
+				b.innerHTML = correct
+					? `${UI.icon("award", "ic-lg")} <div><div>Correct! +1 point</div><div style="font-size:13px;font-weight:600;opacity:0.85">Great job — your score has been updated.</div></div>`
+					: `${UI.icon("xCircle", "ic-lg")} <div><div>${state.mine === null ? "No answer submitted" : "Not quite this time"}</div><div style="font-size:13px;font-weight:600;opacity:0.85">The correct answer is highlighted below.</div></div>`;
+				revBanner.appendChild(b);
+				if (correct && !celebratedQids.has(q.id)) {
+					celebratedQids.add(q.id);
+					UI.celebrateBurst(b);
+					UI.playSuccessChime();
+				}
+				if (state.results.explanation) {
+					const exp = document.createElement("div");
+					exp.className = "exp-box";
+					exp.innerHTML = `<div class="exp-head">${UI.icon("spark", "ic-sm")} Explanation</div><div class="exp-body"></div>`;
+					exp.querySelector(".exp-body").textContent = state.results.explanation;
+					expArea.appendChild(exp);
+				}
+			} else if (isQuiz && state.mine !== null) {
+				const hint = document.createElement("div");
+				hint.style.cssText = "margin-top:12px;font-size:13px;font-weight:600;color:var(--muted);text-align:center";
+				hint.textContent = "Answer recorded — waiting for the presenter to reveal the answer.";
+				expArea.appendChild(hint);
+			}
 		} else if (q.type === "wordcloud") {
 			const words = Array.isArray(state.mine) ? state.mine : [];
 			const limit = Number(q.settings?.maxPerPerson ?? 3);
@@ -415,6 +518,39 @@
 
 	function render() {
 		document.title = `${state.room?.title || code} — Notes`;
+
+		// Profile pill & gate
+		const hasProfile = !!(state.profile && state.profile.name);
+		const needsProfile = !!state.requireName && !hasProfile;
+		const showProfileCard = needsProfile || editingProfile;
+		$("profileCard").style.display = showProfileCard ? "block" : "none";
+		if (hasProfile) {
+			$("profPill").classList.add("show");
+			$("profPill").innerHTML = UI.avatarBadge(state.profile.avatar, 24) + `<span></span>`;
+			$("profPill").querySelector("span:last-child").textContent = state.profile.name;
+			if (!editingProfile) {
+				$("profName").value = state.profile.name;
+				pickedAvatar = state.profile.avatar || "fox";
+			}
+		} else {
+			$("profPill").classList.remove("show");
+		}
+
+		// Score pill (when room has quiz questions)
+		const sc = state.myScore;
+		if (sc && sc.totalQuiz > 0) {
+			$("scorePill").style.display = "inline-flex";
+			$("scorePill").innerHTML = UI.icon("trophy", "ic-sm") + ` Score: ${sc.score}/${sc.totalRevealed || sc.totalQuiz}`;
+			if (prevScoreVal !== null && sc.score > prevScoreVal) {
+				$("scorePill").classList.remove("count-bump");
+				void $("scorePill").offsetWidth;
+				$("scorePill").classList.add("count-bump");
+			}
+			prevScoreVal = sc.score;
+		} else {
+			$("scorePill").style.display = "none";
+		}
+
 		const q = state.question;
 		if (q) {
 			const meta = UI.TYPE_META[q.type] || UI.TYPE_META.open;
@@ -429,6 +565,8 @@
 		if (renderedQid !== qKey) {
 			renderedQid = qKey;
 			seenIds.clear();
+			$("quizRevealBanner").innerHTML = "";
+			$("quizExpArea").innerHTML = "";
 			buildInput(q);
 		}
 		syncInputState();
@@ -438,10 +576,10 @@
 		if (!state.qaOpen) userStep = "auto";
 		prevQaOpen = !!state.qaOpen;
 
-		const showingQa = !!state.qaOpen && userStep !== "question";
+		const showingQa = !showProfileCard && !!state.qaOpen && userStep !== "question";
 		$("qaCard").style.display = showingQa ? "block" : "none";
-		$("mainCard").style.display = showingQa ? "none" : "block";
-		$("qaReadyBanner").classList.toggle("show", !!state.qaOpen && !showingQa);
+		$("mainCard").style.display = showProfileCard || showingQa ? "none" : "block";
+		$("qaReadyBanner").classList.toggle("show", !showProfileCard && !!state.qaOpen && !showingQa);
 
 		// Spotlight (only when viewing question)
 		const sp = !showingQa && state.spotlight && state.results?.kind === "open" && (state.results.items || []).find((i) => i.id === state.spotlight);
