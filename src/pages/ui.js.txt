@@ -68,6 +68,8 @@ window.SparkUI = (() => {
 		{ id: "deer", bg: "#C27D1A" },
 		{ id: "lamb", bg: "#B5441C" },
 		{ id: "puppy", bg: "#2E6F40" },
+		{ id: "badger", bg: "#A6441E" },
+		{ id: "seal", bg: "#C2592B" },
 	];
 
 	function avatarBadge(avatarId, size = 36) {
