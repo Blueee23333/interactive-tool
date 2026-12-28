@@ -13,17 +13,17 @@ const COOKIE = "presenter_token";
 export const APP_NAME = "Notes";
 export const DEFAULT_MAIN_QUESTION = "What skills or workflows could we build to make our daily work easier?";
 export const DEFAULT_QA_CONFIG = {
-	q1Prompt: "What topics or details would you like to learn more about regarding AI or AI Workspace?",
+	r1Prompt: "How relevant was today’s training to your daily work?",
+	r2Prompt: "How confident do you feel about using AI in your daily tasks after today?",
+	q1Prompt: "Which topics would you like to explore in future sessions?",
 	q1Options: [
-		"Building custom skills and workflows",
-		"Prompting tips and best practices",
-		"Data privacy and safe usage",
-		"Real-world daily work examples",
-		"Integrating with existing tools",
+		"Prompting techniques & best practices (getting more accurate, reliable outputs)",
+		"Role-specific daily work use cases (real examples from teams like mine)",
+		"Building custom skills & automated workflows (turning repetitive tasks into reusable tools)",
+		"Integrating AI with our existing tools (e.g., Excel, PowerPoint, email)",
+		"Data privacy, security & safe usage (what can and cannot be shared)",
 	],
-	r1Prompt: "How useful was this session for your daily work?",
-	r2Prompt: "How confident do you feel about trying AI Workspace after today?",
-	q2Prompt: "Do you have any additional comments, feedback, or suggestions for AI Workspace?",
+	q2Prompt: "What is one thing we could improve for future sessions? (Optional)",
 };
 
 interface Env {

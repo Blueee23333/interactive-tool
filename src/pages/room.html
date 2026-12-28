@@ -138,25 +138,25 @@
 		<div class="qa-done" id="qaDone" style="display:none"></div>
 		<form id="qaForm">
 			<div class="qa-sec">
-				<label id="qaLabel1"></label>
-				<div class="qa-opts" id="qaOpts"></div>
-				<div class="qa-other-wrap" id="qaOtherWrap">
-					<input id="qaOtherInput" type="text" maxlength="240" placeholder="Please specify your topic..." />
-				</div>
-			</div>
-			<div class="qa-sec">
 				<label id="qaLabelR1"></label>
 				<div class="scale-picks" id="qaR1"></div>
-				<div class="scale-labels"><span>Not useful</span><span>Very useful</span></div>
+				<div class="scale-labels"><span>1 = Not relevant at all</span><span>5 = Immediately applicable to my role</span></div>
 			</div>
 			<div class="qa-sec">
 				<label id="qaLabelR2"></label>
 				<div class="scale-picks" id="qaR2"></div>
-				<div class="scale-labels"><span>Not yet</span><span>Very confident</span></div>
+				<div class="scale-labels"><span>1 = Not confident yet</span><span>5 = Ready to start using it right away</span></div>
+			</div>
+			<div class="qa-sec">
+				<label id="qaLabel1"></label>
+				<div class="qa-opts" id="qaOpts"></div>
+				<div class="qa-other-wrap" id="qaOtherWrap">
+					<input id="qaOtherInput" type="text" maxlength="240" placeholder="Other topic..." />
+				</div>
 			</div>
 			<div class="field">
 				<label for="qa2" id="qaLabel2"></label>
-				<textarea id="qa2" maxlength="600" placeholder="Any thoughts, feedback, or ideas for AI Workspace..."></textarea>
+				<textarea id="qa2" maxlength="600" placeholder="e.g., pacing, more live demos, hands-on practice time, or a specific pain point you'd like covered"></textarea>
 			</div>
 			<button class="btn btn-primary" type="submit" id="qaSubmitBtn" style="width:100%"></button>
 			<div class="msg" id="qaMsg"></div>
@@ -618,9 +618,9 @@
 
 		if (state.qaOpen && state.qaConfig) {
 			const cfg = state.qaConfig;
-			$("qaLabel1").textContent = "1. " + cfg.q1Prompt;
-			$("qaLabelR1").textContent = "2. " + cfg.r1Prompt;
-			$("qaLabelR2").textContent = "3. " + cfg.r2Prompt;
+			$("qaLabelR1").textContent = "1. " + cfg.r1Prompt;
+			$("qaLabelR2").textContent = "2. " + cfg.r2Prompt;
+			$("qaLabel1").textContent = "3. " + cfg.q1Prompt + " (Select all that apply)";
 			$("qaLabel2").textContent = "4. " + cfg.q2Prompt;
 			const qaKey = JSON.stringify(cfg.q1Options);
 			if (renderedQaKey !== qaKey) {

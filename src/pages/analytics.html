@@ -226,7 +226,7 @@
 			mkKpi(String(sessions.length), sessions.length === 1 ? "Session selected" : "Sessions merged", "#D04A02"),
 			mkKpi(String(totalResponses), "Total responses", "#EB8C00"),
 			mkKpi(String(allQa.length), "Post-session Q&A replies", "#DB536A"),
-			mkKpi(avg1 != null ? `${avg1.toFixed(1)} / 5` : "—", "Avg. session usefulness", "#FFB600"),
+			mkKpi(avg1 != null ? `${avg1.toFixed(1)} / 5` : "—", "Avg. training relevance", "#FFB600"),
 			mkKpi(avg2 != null ? `${avg2.toFixed(1)} / 5` : "—", "Avg. confidence score", "#E0301E"),
 		);
 		body.appendChild(kpis);
@@ -276,7 +276,7 @@
 				const tCard = document.createElement("div");
 				tCard.className = "card";
 				tCard.style.marginBottom = "16px";
-				tCard.innerHTML = `<h3 style="margin-bottom:14px;font-size:17px">1. Topics participants want to learn more about</h3><div class="t-chart"></div>`;
+				tCard.innerHTML = `<h3 style="margin-bottom:14px;font-size:17px">3. Topics to explore in future sessions</h3><div class="t-chart"></div>`;
 				UI.renderPoll(tCard.querySelector(".t-chart"), {
 					options: sortedTopics.map(([k]) => k),
 					counts: sortedTopics.map(([, v]) => v),
@@ -313,8 +313,8 @@
 			};
 			const cfg0 = sessions[0]?.qaConfig || {};
 			two.append(
-				mkRatingCard("2. " + (cfg0.r1Prompt || "Session usefulness"), r1All, "Not useful", "Very useful"),
-				mkRatingCard("3. " + (cfg0.r2Prompt || "Confidence trying AI Workspace"), r2All, "Not yet", "Very confident"),
+				mkRatingCard("1. " + (cfg0.r1Prompt || "Training relevance"), r1All, "Not relevant at all", "Immediately applicable"),
+				mkRatingCard("2. " + (cfg0.r2Prompt || "Confidence using AI"), r2All, "Not confident yet", "Ready right away"),
 			);
 			qaSec.appendChild(two);
 
@@ -323,7 +323,7 @@
 			if (comments.length) {
 				const cCard = document.createElement("div");
 				cCard.className = "card";
-				cCard.innerHTML = `<h3 style="margin-bottom:14px;font-size:17px">4. Additional comments (${comments.length})</h3><div class="comment-list"></div>`;
+				cCard.innerHTML = `<h3 style="margin-bottom:14px;font-size:17px">4. Suggestions to improve future sessions (${comments.length})</h3><div class="comment-list"></div>`;
 				const cl = cCard.querySelector(".comment-list");
 				comments.forEach((cm) => {
 					const row = document.createElement("div");
