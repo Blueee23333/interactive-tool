@@ -629,6 +629,10 @@ export class Room extends DurableObject {
 		if (active) results = stripPrivate(this.results(active, true) as Record<string, unknown>);
 		const qa = this.sql.exec<QaRow>("SELECT id, q1, q2, r1, r2, status, created_at FROM qa_entries ORDER BY id DESC").toArray();
 		const scores = this.computeScores(questions);
+		const joinedPlayers = this.sql
+			.exec<ParticipantRow>("SELECT client_id, name, avatar, updated_at FROM participants ORDER BY updated_at DESC")
+			.toArray()
+			.map((p) => ({ name: p.name || "Anonymous", avatar: AVATARS.includes(p.avatar) ? p.avatar : "bunny" }));
 		return {
 			type: "state",
 			role: "presenter",
@@ -637,6 +641,7 @@ export class Room extends DurableObject {
 			...this.flags(),
 			qaConfig: this.qaConfig(),
 			participants: this.participantCount(exclude),
+			joinedPlayers,
 			activeId: active ? active.id : null,
 			questions: questions.map((q) => ({ ...q, respondents: counts.get(q.id) || 0 })),
 			results,
@@ -1000,8 +1005,7 @@ export class Room extends DurableObject {
 				this.setMeta("spotlight", "0");
 				this.setMeta("showRanking", "0");
 				this.setMeta("qaOpen", "0");
-				const first = this.sql.exec<{ id: number }>("SELECT id FROM questions ORDER BY pos LIMIT 1").toArray()[0];
-				if (first) this.setMeta("active", String(first.id));
+				this.setMeta("active", "0");
 				break;
 			}
 			case "qaStatus":

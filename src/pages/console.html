@@ -571,8 +571,8 @@
 		$("prevQBtn").innerHTML = UI.icon("arrowLeft", "ic-sm") + " Prev";
 		$("nextQBtn").innerHTML = "Next " + UI.icon("arrowRight", "ic-sm");
 		$("prevQBtn").disabled = qIdx <= 0;
-		$("nextQBtn").disabled = qIdx < 0 || qIdx >= qs.length - 1;
-		$("qNavPos").textContent = qIdx >= 0 ? `${qIdx + 1}/${qs.length}` : `0/${qs.length}`;
+		$("nextQBtn").disabled = qs.length === 0 || qIdx >= qs.length - 1;
+		$("qNavPos").textContent = qIdx >= 0 ? `${qIdx + 1}/${qs.length}` : `Lobby`;
 
 		const active = qIdx >= 0 ? qs[qIdx] : null;
 		const isQuiz = active && active.type === "quiz" && !state.qaOpen && !state.showRanking;
@@ -613,6 +613,17 @@
 	function renderSidebar() {
 		const list = $("qList");
 		list.innerHTML = "";
+		// Standby / Lobby item at top of sidebar
+		const lobbyItem = document.createElement("div");
+		lobbyItem.className = "q-item" + (state.activeId === null && !state.qaOpen && !state.showRanking ? " active" : "");
+		lobbyItem.innerHTML = `<div class="q-item-top"><span style="display:inline-flex;align-items:center;gap:5px">${UI.icon("users", "ic-sm")} Standby / Lobby</span><span>${(state.joinedPlayers || []).length}</span></div><div class="q-item-prompt">Waiting room (before Q1)</div>`;
+		lobbyItem.onclick = () => {
+			view = "stage";
+			renderViews();
+			if (state.qaOpen) send({ type: "settings", qaOpen: false });
+			send({ type: "activate", id: null });
+		};
+		list.appendChild(lobbyItem);
 		(state.questions || []).forEach((q, idx) => {
 			const meta = UI.TYPE_META[q.type] || UI.TYPE_META.open;
 			const item = document.createElement("div");
@@ -745,9 +756,32 @@
 		}
 
 		if (!active) {
-			$("stageType").innerHTML = UI.icon("spark", "ic-sm") + " Ready";
-			$("stagePrompt").textContent = "Select or add a question to begin";
-			box.appendChild(UI.emptyState("plus", "No active question", "Pick a question on the left or create a new one."));
+			$("stageType").innerHTML = UI.icon("users", "ic-sm") + " Standby / Waiting room";
+			$("stagePrompt").textContent = state.room?.title || "Waiting for participants to join";
+			const players = state.joinedPlayers || [];
+			const wrap = document.createElement("div");
+			wrap.className = "card";
+			wrap.style.cssText = "padding:28px;text-align:center";
+			const firstQ = (state.questions || [])[0];
+			wrap.innerHTML = `
+				<p style="color:var(--muted);font-size:15px;margin:0 0 18px">Scan the QR code to enter your name &amp; pick an icon. Click <strong>Start Question 1</strong> when everyone is ready.</p>
+				<div id="lobbyGrid" style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-bottom:24px;min-height:64px"></div>
+				${firstQ ? `<button type="button" class="btn btn-primary" id="startQ1Btn" style="padding:13px 26px;font-size:16px">Start Question 1 ${UI.icon("arrowRight", "ic-sm")}</button>` : ""}`;
+			const lg = wrap.querySelector("#lobbyGrid");
+			if (!players.length) {
+				lg.innerHTML = `<span class="pill">Waiting for participants to join…</span>`;
+			} else {
+				players.forEach((p) => {
+					const chip = document.createElement("div");
+					chip.style.cssText = "display:inline-flex;align-items:center;gap:10px;padding:8px 14px 8px 8px;border-radius:999px;background:var(--surface-alt);border:2px solid var(--border);font-weight:700;font-size:15px;animation:cardArrive 0.4s ease";
+					chip.innerHTML = UI.avatarBadge(p.avatar, 38) + `<span></span>`;
+					chip.querySelector("span:last-child").textContent = p.name;
+					lg.appendChild(chip);
+				});
+			}
+			const startBtn = wrap.querySelector("#startQ1Btn");
+			if (startBtn && firstQ) startBtn.onclick = () => send({ type: "activate", id: firstQ.id });
+			box.appendChild(wrap);
 			return;
 		}
 		const meta = UI.TYPE_META[active.type] || UI.TYPE_META.open;

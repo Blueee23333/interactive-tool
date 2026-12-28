@@ -295,13 +295,6 @@
 		ws.onopen = () => {
 			backoff = 500;
 			setConn(true, "Live");
-			const savedName = (localStorage.getItem("sb_name") || "").trim();
-			let savedAv = localStorage.getItem("sb_avatar") || "bunny";
-			if (!UI.AVATARS.some((a) => a.id === savedAv)) {
-				savedAv = "bunny";
-				localStorage.setItem("sb_avatar", savedAv);
-			}
-			if (savedName || localStorage.getItem("sb_avatar")) send({ type: "profile", name: savedName, avatar: savedAv });
 		};
 		ws.onclose = (ev) => {
 			if (ev.code === 4000) {
@@ -363,7 +356,13 @@
 		const area = $("inputArea");
 		area.innerHTML = "";
 		if (!q) {
-			area.appendChild(UI.emptyState("spark", "Waiting for the presenter", "The next question will appear here automatically."));
+			const avId = state?.profile?.avatar || pickedAvatar;
+			const who = state?.profile?.name ? `, ${state.profile.name}` : "";
+			const box = document.createElement("div");
+			box.style.cssText = "text-align:center;padding:28px 16px";
+			box.innerHTML = `<div style="display:flex;justify-content:center;margin-bottom:16px">${UI.avatarBadge(avId, 82)}</div><h2 style="font-size:22px;margin-bottom:6px"></h2><p style="color:var(--muted);font-size:15px;margin:0 0 16px">You are on standby. Question 1 will appear here as soon as the presenter starts.</p><span class="pill pill-live"><span class="dot"></span> Standing by</span>`;
+			box.querySelector("h2").textContent = `You're in${who}!`;
+			area.appendChild(box);
 			return;
 		}
 		if (q.type === "open") {
@@ -585,7 +584,7 @@
 			$("qPrompt").textContent = q.prompt;
 		} else {
 			$("qTypeSub").innerHTML = UI.icon("spark", "ic-sm") + ` ${state.room?.title || "Session"}`;
-			$("qPrompt").textContent = "Waiting for the next question";
+			$("qPrompt").textContent = "Standby";
 		}
 
 		const qKey = q ? `${q.id}:${q.type}:${JSON.stringify(q.options)}:${JSON.stringify(q.settings)}` : "none";
